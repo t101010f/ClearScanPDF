@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">T Scanner</string>
+    <string name="documents_title">مستنداتي (%1$d)</string>
+    <string name="action_select">حدد</string>
+    <string name="action_grid_view">عرض كشبكة</string>
+    <string name="action_sort">ترتيب</string>
+    <string name="action_import_pdf">استيراد PDF</string>
+    <string name="action_import_images">استيراد الصور</string>
+    <string name="action_new_folder">مجلد جديد</string>
+    <string name="action_insert_blank_page">إدراج صفحة فارغة</string>
+    <string name="action_rename">إعادة تسمية</string>
+    <string name="action_pdf_settings">إعدادات PDF</string>
+    <string name="action_share">مشاركة</string>
+    <string name="action_more">المزيد</string>
+    <string name="share_email">إرسال بالبريد</string>
+    <string name="share_print">طباعة</string>
+    <string name="share_save_gallery">حفظ إلى المعرض</string>
+    <string name="share_save_device">حفظ إلى الذاكرة</string>
+    <string name="drawer_settings">الإعدادات</string>
+    <string name="drawer_backup_restore">النسخ الاحتياطي / الاستعادة</string>
+    <string name="drawer_trash">المهملات (%1$d)</string>
+    <string name="drawer_help">تعليمات</string>
+    <string name="drawer_rate_app">أحببت التطبيق!</string>
+    <string name="drawer_feedback">الاقتراحات والتبليغ</string>
+</resources>

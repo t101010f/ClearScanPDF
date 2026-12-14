@@ -1,0 +1,8 @@
+*.apk
+.claude/
+.vscode/
+*.keystore
+*.jks
+local.properties
+.gradle/
+build/
