@@ -96,13 +96,15 @@ export async function openAnnotate(page, onSave) {
         ctx.setLineDash([12 / s, 8 / s]); ctx.lineWidth = 2 / s; ctx.strokeStyle = "#2196F3"; ctx.strokeRect(-p.w / 2, -p.h / 2, p.w, p.h);
         ctx.restore();
         // مقبض التكبير (الزاوية) — دائرة زرقاء
-        const rh = resizeHandle(p);
-        ctx.beginPath(); ctx.arc(rh.x, rh.y, 14 / s, 0, Math.PI * 2); ctx.fillStyle = "#2196F3"; ctx.fill();
+        const r = hr(p), rh = resizeHandle(p);
+        ctx.beginPath(); ctx.arc(rh.x, rh.y, r, 0, Math.PI * 2); ctx.fillStyle = "#2196F3"; ctx.fill();
+        ctx.lineWidth = 1.5 / s; ctx.strokeStyle = "#fff"; ctx.stroke();
         // مقبض التدوير (منتصف الضلع العلوي) — دائرة برتقالية بسهم دائري وخط يصلها بالعنصر
         const th = rotateHandle(p), top = toPage(p, p.x + p.w / 2, p.y);
         ctx.beginPath(); ctx.moveTo(top.x, top.y); ctx.lineTo(th.x, th.y); ctx.lineWidth = 2 / s; ctx.strokeStyle = "#ff9800"; ctx.stroke();
-        ctx.beginPath(); ctx.arc(th.x, th.y, 13 / s, 0, Math.PI * 2); ctx.fillStyle = "#ff9800"; ctx.fill();
-        ctx.beginPath(); ctx.arc(th.x, th.y, 6.5 / s, -Math.PI * 0.9, Math.PI * 0.55); ctx.lineWidth = 2.2 / s; ctx.strokeStyle = "#fff"; ctx.stroke();
+        ctx.beginPath(); ctx.arc(th.x, th.y, r, 0, Math.PI * 2); ctx.fillStyle = "#ff9800"; ctx.fill();
+        ctx.lineWidth = 1.5 / s; ctx.strokeStyle = "#fff"; ctx.stroke();
+        ctx.beginPath(); ctx.arc(th.x, th.y, r * 0.5, -Math.PI * 0.9, Math.PI * 0.55); ctx.lineWidth = Math.max(1.2, r * view.s * 0.17) / s; ctx.stroke();
         if (act && act.kind === "rotate") {
           const deg = Math.round(((((p.rot || 0) * 180) / Math.PI) % 360 + 360) % 360);
           ctx.font = `700 ${15 / s}px Cairo, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
@@ -139,14 +141,23 @@ export async function openAnnotate(page, onSave) {
     const c = center(q), a = q.rot || 0, dx = lx - c.x, dy = ly - c.y;
     return { x: c.x + dx * Math.cos(a) - dy * Math.sin(a), y: c.y + dx * Math.sin(a) + dy * Math.cos(a) };
   }
-  const resizeHandle = (q) => toPage(q, q.x + q.w, q.y + q.h);           // الزاوية: تكبير وتصغير
-  const rotateHandle = (q) => toPage(q, q.x + q.w / 2, q.y - 30 / screenK());   // منتصف الضلع العلوي: تدوير
+  // حجم المقبض يتناسب مع حجم العنصر على الشاشة (بين 6 و13 نقطة) — بوحدات الصفحة
+  const hr = (q) => Math.max(6, Math.min(13, Math.min(q.w, q.h) * view.s * 0.22)) / view.s;
+  // المقابض خارج حدود العنصر حتى لا تغطي محتواه
+  const resizeHandle = (q) => { const o = hr(q) * 0.8; return toPage(q, q.x + q.w + o, q.y + q.h + o); };       // الزاوية: تكبير وتصغير
+  const rotateHandle = (q) => {                                                                                   // منتصف الضلع العلوي: تدوير
+    const stem = Math.max(10, Math.min(26, Math.min(q.w, q.h) * view.s * 0.5)) / view.s;
+    return toPage(q, q.x + q.w / 2, q.y - stem - hr(q));
+  };
   const inside = (q, p) => { const l = toLocal(q, p); return l.x >= q.x && l.x <= q.x + q.w && l.y >= q.y && l.y <= q.y + q.h; };
-  const near = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) < 28 / screenK();
+  // منطقة اللمس أكبر قليلاً من المقبض المرسوم (لا تقل عن 18 نقطة على الشاشة)
+  const near = (a, b, q) => Math.hypot(a.x - b.x, a.y - b.y) < Math.max(hr(q) * screenK() + 6, 18) / screenK();
+  // فوق جسم العنصر نفسه: لا يُمسك المقبض إلا عند لمسه مباشرة، حتى يبقى تحريك العناصر الصغيرة سهلاً
+  const grab = (p, hd, q) => near(p, hd, q) && (!inside(q, p) || Math.hypot(p.x - hd.x, p.y - hd.y) < hr(q));
 
   function hitSig(e) {
     const p = pt(e);
-    if (selected >= 0) { const q = placed[selected]; if (near(p, resizeHandle(q)) || near(p, rotateHandle(q))) return selected; }
+    if (selected >= 0) { const q = placed[selected]; if (grab(p, resizeHandle(q), q) || grab(p, rotateHandle(q), q)) return selected; }
     for (let i = placed.length - 1; i >= 0; i--) if (inside(placed[i], p)) return i;
     return -1;
   }
@@ -184,8 +195,8 @@ export async function openAnnotate(page, onSave) {
     // توقيع: تغيير الحجم أو التحريك أو التحديد
     if (selected >= 0) {
       const q = placed[selected];
-      if (near(p, rotateHandle(q))) { const c = center(q); commit(); act = { kind: "rotate", q, a0: Math.atan2(p.y - c.y, p.x - c.x), rot0: q.rot || 0 }; draw(); return; }
-      if (near(p, resizeHandle(q))) { const c = center(q); commit(); act = { kind: "resize", q, d0: Math.hypot(p.x - c.x, p.y - c.y) || 1, w0: q.w, h0: q.h }; return; }
+      if (grab(p, rotateHandle(q), q)) { const c = center(q); commit(); act = { kind: "rotate", q, a0: Math.atan2(p.y - c.y, p.x - c.x), rot0: q.rot || 0 }; draw(); return; }
+      if (grab(p, resizeHandle(q), q)) { const c = center(q); commit(); act = { kind: "resize", q, d0: Math.hypot(p.x - c.x, p.y - c.y) || 1, w0: q.w, h0: q.h }; return; }
     }
     for (let i = placed.length - 1; i >= 0; i--) {
       const q = placed[i];
