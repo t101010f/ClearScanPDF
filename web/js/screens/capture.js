@@ -263,21 +263,36 @@ export function openCrop(item, opts) {
     return best;
   };
   let edgeStart = null;
-  function showLoupe(p, cx) {
-    const size = loupe.width, reg = size / 3;
+  /** العدسة: فوق النقطة المسحوبة مباشرة، داخل حدود الصورة، بخطين متقاطعين (مثل التطبيق) */
+  function showLoupe(p) {
+    const st = $(".crop-stage", el).getBoundingClientRect(), r = cv.getBoundingClientRect();
+    const css = Math.round(Math.max(110, Math.min(180, st.width * 0.3)));
+    const dpr = window.devicePixelRatio || 1, size = Math.round(css * dpr);
+    if (loupe.width !== size) { loupe.width = size; loupe.height = size; }
+    loupe.style.width = loupe.style.height = css + "px";
+    const k = r.width / item.canvas.width;          // بكسلات الشاشة لكل بكسل في الصورة
+    const reg = css / 2.5 / k;                       // تكبير 2.5× عمّا يظهر على الشاشة
     lctx.fillStyle = "#000"; lctx.fillRect(0, 0, size, size);
+    lctx.imageSmoothingQuality = "high";
     lctx.drawImage(item.canvas, p.x - reg / 2, p.y - reg / 2, reg, reg, 0, 0, size, size);
-    lctx.strokeStyle = "#fff"; lctx.lineWidth = 2; lctx.beginPath();
-    lctx.moveTo(size / 2, size / 2 - 18); lctx.lineTo(size / 2, size / 2 + 18); lctx.moveTo(size / 2 - 18, size / 2); lctx.lineTo(size / 2 + 18, size / 2); lctx.stroke();
-    const st = $(".crop-stage", el).getBoundingClientRect(), left = cx > st.left + st.width / 2;
-    loupe.style.left = left ? "12px" : "auto"; loupe.style.right = left ? "auto" : "12px"; loupe.hidden = false;
+    const acc = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#178F80";
+    lctx.strokeStyle = acc; lctx.lineWidth = 2 * dpr; lctx.beginPath();
+    lctx.moveTo(size / 2, 0); lctx.lineTo(size / 2, size); lctx.moveTo(0, size / 2); lctx.lineTo(size, size / 2); lctx.stroke();
+    // مركز العدسة على النقطة، مع إبقائها داخل حدود الصورة المعروضة
+    let cx = r.left - st.left + p.x * k, cy = r.top - st.top + p.y * k;
+    const minX = Math.max(0, r.left - st.left) + css / 2, maxX = Math.min(st.width, r.right - st.left) - css / 2;
+    const minY = Math.max(0, r.top - st.top) + css / 2, maxY = Math.min(st.height, r.bottom - st.top) - css / 2;
+    cx = minX > maxX ? st.width / 2 : Math.max(minX, Math.min(maxX, cx));
+    cy = minY > maxY ? st.height / 2 : Math.max(minY, Math.min(maxY, cy));
+    loupe.style.left = cx - css / 2 + "px"; loupe.style.top = cy - css / 2 + "px"; loupe.style.right = "auto";
+    loupe.hidden = false;
   }
   cv.addEventListener("pointerdown", (e) => {
     const best = hit(e);
     if (best < 0) return;
     drag = best; cv.setPointerCapture(e.pointerId);
     edgeStart = best >= 4 ? { p0: pt(e), a: { ...item.quad[best - 4] }, b: { ...item.quad[(best - 3) % 4] } } : null;
-    draw(); showLoupe(best >= 4 ? mid(best - 4) : item.quad[best], e.clientX); e.preventDefault();
+    draw(); showLoupe(best >= 4 ? mid(best - 4) : item.quad[best]); e.preventDefault();
   });
   cv.addEventListener("pointermove", (e) => {
     if (drag < 0) return;
@@ -290,10 +305,10 @@ export function openCrop(item, opts) {
       const i = drag - 4;
       item.quad[i] = clampP({ x: a.x + nx * dist, y: a.y + ny * dist });
       item.quad[(i + 1) % 4] = clampP({ x: b.x + nx * dist, y: b.y + ny * dist });
-      draw(); showLoupe(mid(i), e.clientX); return;
+      draw(); showLoupe(mid(i)); return;
     }
     const q = clampP(p);
-    item.quad[drag] = q; draw(); showLoupe(q, e.clientX);
+    item.quad[drag] = q; draw(); showLoupe(q);
   });
   const end = () => { if (drag < 0) return; drag = -1; loupe.hidden = true; draw(); };
   cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);

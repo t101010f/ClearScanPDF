@@ -153,7 +153,7 @@ input, textarea { font: inherit; }
 .stage { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: none; padding: 8px; }
 .crop-canvas, .an-canvas { touch-action: none; }
 .preview { max-width: 100%; max-height: 100%; box-shadow: 0 4px 30px #000; }
-.loupe { position: absolute; top: 12px; left: 12px; width: 118px; height: 118px; border-radius: 50%; border: 3px solid var(--accent); box-shadow: 0 4px 16px #000a; pointer-events: none; background: #000; }
+.loupe { position: absolute; top: 0; left: 0; width: 130px; height: 130px; border-radius: 50%; border: 3px solid var(--accent); box-shadow: 0 4px 16px #000a; pointer-events: none; background: #000; z-index: 3; box-sizing: content-box; transform: translate(-3px, -3px); }
 .busy-local { position: absolute; inset: 0; display: grid; place-items: center; background: #0006; }
 .toolrow { display: flex; gap: 4px; overflow-x: auto; padding: 6px 8px; justify-content: space-around; scrollbar-width: none; flex-shrink: 0; }
 .toolrow::-webkit-scrollbar { display: none; }
