@@ -1,5 +1,5 @@
 // عارض المستند: الصفحات، القوائم، الملاحظة، متحسس النص، الترجمة
-import { $, $$, h, esc, push, back, toast, busy, menu, dialog, confirmDlg, sheet, plural } from "../ui.js";
+import { $, $$, h, esc, push, back, toast, busy, menu, dialog, confirmDlg, sheet, plural, fmtSize } from "../ui.js";
 import { getDoc, getPages, deletePage, touch, trashDocs, updatePageImage, createDoc, pageRecord, addPages, forkDoc, contentChanged } from "../store.js";
 import { DB } from "../db.js";
 import { OPTIONS, settings } from "../settings.js";
@@ -148,7 +148,7 @@ export async function openViewer(docId, startIndex = 0) {
       { icon: "🗑️", label: "حذف هذه الصفحة", action: delPage, disabled: !pages.length, danger: true },
       "-",
       { icon: "✏️", label: "إعادة تسمية", action: async () => { if (await renameDocDlg(doc.id)) load(); } },
-      { icon: "⚙️", label: "إعدادات PDF", action: pdfSettings },
+      { icon: "📄", label: "إعداد صفحة PDF (المقاس، الاتجاه، الجودة)", action: pdfSettings },
       { icon: "🗑️", label: "نقل المستند إلى المهملات", danger: true, action: async () => {
         if (await confirmDlg("حذف المستند", "سينتقل المستند إلى المهملات ويمكن استعادته خلال 30 يوماً.")) { await trashDocs([doc.id]); toast("نُقل المستند إلى المهملات"); back(); }
       } },
@@ -194,28 +194,51 @@ export async function openViewer(docId, startIndex = 0) {
     savedMsg(t, "تم حذف الصفحة"); load();
   }
 
+  /** إعداد صفحة PDF للمستند: المقاس، الاتجاه، الجودة — مع معاينة حية وحجم تقريبي */
   async function pdfSettings() {
     let size = doc.pdfPageSize || "A4", q = doc.pdfQuality || 100, ori = doc.pdfOrientation || settings().pdfOrientation || "AUTO";
     const ORI = [["AUTO", "تلقائي"], ["PORTRAIT", "▯ عمودي"], ["LANDSCAPE", "▭ أفقي"]];
+    const p0 = pages[idx] || pages[0];
+    const thumb = p0 ? URL.createObjectURL(p0.thumb) : "";
+    const imgLandscape = p0 ? p0.w > p0.h : false;
+    const rawBytes = pages.reduce((a, p) => a + (p.image?.size || 0), 0);
     const r = await dialog({
-      title: "إعدادات PDF",
-      body: `<p class="hint-text" style="margin:0 0 4px">اتجاه الصفحة</p>
+      title: "إعداد صفحة PDF",
+      body: `<div class="ps">
+        <div class="ps-preview"><div class="ps-page"><img alt="" src="${thumb}"></div><div class="ps-cap"></div></div>
+        <div class="ps-label">المقاس</div>
+        <div class="ps-sizes">${Object.entries(OPTIONS.pdfPageSize).map(([k, v]) => `<button data-k="${k}" class="${k === size ? "on" : ""}">${v[0]}</button>`).join("")}</div>
+        <div class="ps-label">الاتجاه</div>
         <div class="seg ori-seg">${ORI.map(([k, l]) => `<button data-o="${k}" class="${k === ori ? "on" : ""}">${l}</button>`).join("")}</div>
-        <p class="hint-text ori-note" style="margin:6px 0 10px"></p>
-        <p class="hint-text" style="margin:0">حجم الصفحة</p>
-        <div class="radio-list">${Object.entries(OPTIONS.pdfPageSize).map(([k, v]) => `<button class="radio-row${k === size ? " on" : ""}" data-k="${k}"><span class="radio"></span><span>${v[0]}</span></button>`).join("")}</div>
-        <label class="slider-row">الجودة: <output>${q}%</output><input type="range" min="10" max="100" step="1" value="${q}"></label>`,
+        <div class="ps-label">الجودة <b class="ps-q"></b> <span class="ps-est"></span></div>
+        <input type="range" class="ps-range" min="10" max="100" step="5" value="${q}">
+      </div>`,
       buttons: [{ label: "إلغاء", value: false }, { label: "حفظ", value: true, primary: true }],
       onMount: (b) => {
-        $$("[data-k]", b).forEach((r) => (r.onclick = () => { size = r.dataset.k; $$("[data-k]", b).forEach((x) => x.classList.toggle("on", x === r)); }));
-        const i = $("input", b); i.oninput = () => { q = +i.value; $("output", b).textContent = q + "%"; };
-        const note = () => ($(".ori-note", b).textContent = size === "FIT_CONTENT" ? "مع «حسب حجم الصورة» يتبع الاتجاه شكل كل صورة." : ori === "AUTO" ? "تلقائي: كل صفحة حسب شكل صورتها (طولية أو عرضية)." : "");
-        $$("[data-o]", b).forEach((x) => (x.onclick = () => { ori = x.dataset.o; $$("[data-o]", b).forEach((y) => y.classList.toggle("on", y === x)); note(); }));
-        $$("[data-k]", b).forEach((x) => x.addEventListener("click", note));
-        note();
+        const upd = () => {
+          const [label, pw0, ph0] = OPTIONS.pdfPageSize[size];
+          let pw = pw0, ph = ph0;
+          if (size === "FIT_CONTENT") { pw = p0 ? p0.w : 595; ph = p0 ? p0.h : 842; }
+          else if (ori === "LANDSCAPE" || (ori === "AUTO" && imgLandscape)) [pw, ph] = [ph, pw];
+          const box = $(".ps-page", b), maxW = 150, maxH = 150, k = Math.min(maxW / pw, maxH / ph);
+          box.style.width = pw * k + "px"; box.style.height = ph * k + "px";
+          const oriTxt = size === "FIT_CONTENT" ? "بشكل الصورة" : pw > ph ? "أفقي" : "عمودي";
+          $(".ps-cap", b).textContent = `${label} • ${oriTxt}${ori === "AUTO" && size !== "FIT_CONTENT" ? " (تلقائي حسب الصورة)" : ""}`;
+          $(".ps-q", b).textContent = q + "%";
+          const f = 0.08 + 0.92 * Math.pow(q / 100, 3);
+          $(".ps-est", b).textContent = rawBytes ? `— الحجم التقريبي ${fmtSize(rawBytes * f)}` : "";
+          $$("[data-k]", b).forEach((x) => x.classList.toggle("on", x.dataset.k === size));
+          $$("[data-o]", b).forEach((x) => x.classList.toggle("on", x.dataset.o === ori));
+          $(".ori-seg", b).classList.toggle("muted-seg", size === "FIT_CONTENT");
+        };
+        $$("[data-k]", b).forEach((x) => (x.onclick = () => { size = x.dataset.k; upd(); }));
+        $$("[data-o]", b).forEach((x) => (x.onclick = () => { ori = x.dataset.o; upd(); }));
+        $(".ps-range", b).oninput = (e) => { q = +e.target.value; upd(); };
+        upd();
       },
     });
-    if (r) { doc.pdfPageSize = size; doc.pdfQuality = q; doc.pdfOrientation = ori; doc.renderPdf = true; await touch(doc); toast("تم الحفظ"); }
+    if (thumb) URL.revokeObjectURL(thumb);
+    if (r) { doc.pdfPageSize = size; doc.pdfQuality = q; doc.pdfOrientation = ori; doc.renderPdf = true; await touch(doc); toast("تم حفظ إعداد الصفحة"); }
   }
 
   async function note() {
