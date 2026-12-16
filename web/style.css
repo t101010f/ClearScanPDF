@@ -209,7 +209,21 @@ input, textarea { font: inherit; }
 
 /* ---------- التوقيع ---------- */
 .an-stage { background: #111; }
-.an-del { position: absolute; background: var(--danger); color: #fff; padding: 6px 12px; border-radius: 99px; font-weight: 700; font-size: 13px; z-index: 3; }
+.an-actions { position: absolute; display: flex; gap: 4px; z-index: 3; background: rgba(20,20,20,.92); padding: 4px; border-radius: 99px; box-shadow: 0 4px 14px #0008; }
+.an-actions button { color: #fff; padding: 6px 12px; border-radius: 99px; font-weight: 700; font-size: 13px; white-space: nowrap; }
+.an-actions button:active { background: #fff2; }
+.an-actions .an-del { background: var(--danger); }
+.an-tools { display: flex; justify-content: space-between; gap: 4px; margin-bottom: 8px; }
+.an-tools button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 2px; border-radius: 12px; background: var(--surface2); font-size: 12px; font-weight: 700; }
+.an-tools button span { font-size: 22px; }
+.an-tools button:active { transform: scale(.95); }
+.icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; }
+.icon-grid button { height: 44px; border-radius: 10px; background: var(--surface2); font-size: 24px; }
+.stamp-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.stamp-grid button { padding: 6px 12px; border: 3px solid; border-radius: 10px; font-weight: 800; font-size: 14px; }
+.seg-sm button { font-size: 13px; padding: 8px 2px; }
+.text-preview { margin-top: 10px; min-height: 20px; padding: 8px; border-radius: 10px; background: repeating-conic-gradient(#ddd 0 25%, #fff 0 50%) 0 0 / 16px 16px; display: flex; justify-content: center; }
+.text-preview:empty { display: none; }
 .an-bar { background: var(--toolbar); padding: 10px 12px calc(12px + var(--safe-b)); flex-shrink: 0; }
 .an-row { display: flex; align-items: center; gap: 8px; }
 .an-label { font-weight: 700; }

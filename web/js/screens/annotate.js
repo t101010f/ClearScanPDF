@@ -1,7 +1,8 @@
 // شاشة التوقيع والقلم: رسم، ممحاة، ألوان، شفافية، تواقيع محفوظة، تراجع وإعادة
-import { $, $$, h, push, back, toast, busy, menu, confirmDlg, pickFiles } from "../ui.js";
+import { $, $$, h, esc, push, back, toast, busy, menu, dialog, confirmDlg, pickFiles } from "../ui.js";
 import { Imaging } from "../imaging.js";
 import { listSignatures, saveSignature, deleteSignature } from "../store.js";
+import { uid } from "../db.js";
 import { openCrop } from "./capture.js";
 import { zoomable } from "../zoom.js";
 
@@ -17,18 +18,28 @@ export async function openAnnotate(page, onSave) {
   const undo = [], redo = [];
   let mode = "none", selected = -1, eyedrop = false;
   const pen = { color: "#1a3fbf", size: Math.max(3, Math.round(W / 300)), opacity: 1 };
-  const sigImgs = new Map();
+  const bitmaps = new Map();
 
   const el = h(`<section class="dark annot">
-    <header class="topbar"><button class="icon-btn" data-a="back" aria-label="رجوع">→</button><h1>توقيع وقلم</h1>
+    <header class="topbar"><button class="icon-btn" data-a="back" aria-label="رجوع">→</button><h1>توقيع وإضافات</h1>
       <button class="icon-btn" data-a="undo" aria-label="تراجع">↶</button><button class="icon-btn" data-a="redo" aria-label="إعادة">↷</button>
       <button class="btn primary small" data-a="save">حفظ</button></header>
     <div class="stage an-stage"><canvas class="an-canvas"></canvas>
-      <button class="an-del" data-a="delsig" hidden>🗑️ حذف التوقيع</button></div>
+      <div class="an-actions" hidden>
+        <button data-a="edititem" class="an-edit">✏️ تعديل</button>
+        <button data-a="dupitem">⧉ نسخ</button>
+        <button data-a="delsig" class="an-del">🗑️ حذف</button>
+      </div></div>
     <div class="an-bar default-bar">
-      <div class="an-row"><span class="an-label">توقيع</span><div class="sig-thumbs"></div>
-        <button class="sq-btn" data-a="addsig" aria-label="إضافة توقيع">＋</button><button class="sq-btn" data-a="brush" aria-label="قلم">🖊️</button></div>
-      <p class="hint-text sig-hint">اضغط ＋ لإضافة توقيع، واضغط مطولاً على توقيع محفوظ لحذفه</p>
+      <div class="an-tools">
+        <button data-a="addsig"><span>✍️</span>توقيع</button>
+        <button data-a="addtext"><span>📝</span>نص</button>
+        <button data-a="addicon"><span>⭐</span>أيقونة / ختم</button>
+        <button data-a="addimage"><span>🖼️</span>صورة</button>
+        <button data-a="brush"><span>🖊️</span>قلم</button>
+      </div>
+      <div class="an-row"><span class="an-label">تواقيعي</span><div class="sig-thumbs"></div></div>
+      <p class="hint-text sig-hint">اسحب العنصر لمكانه والدائرة الزرقاء لتغيير حجمه. انقر مرتين على النص لتعديله.</p>
     </div>
     <div class="an-bar pen-bar" hidden>
       <label class="slider-row">الحجم <input type="range" data-p="size" min="1" max="${Math.round(W / 40)}" value="${pen.size}"></label>
@@ -71,18 +82,22 @@ export async function openAnnotate(page, onSave) {
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(base, 0, 0); ctx.drawImage(penLayer, 0, 0);
     placed.forEach((p, i) => {
-      const img = sigImgs.get(p.sigId); if (img) ctx.drawImage(img, p.x, p.y, p.w, p.h);
+      const img = bitmaps.get(p.key); if (img) ctx.drawImage(img, p.x, p.y, p.w, p.h);
       if (i === selected) {
         ctx.save(); ctx.setLineDash([12 / s, 8 / s]); ctx.lineWidth = 2 / s; ctx.strokeStyle = "#2196F3"; ctx.strokeRect(p.x, p.y, p.w, p.h); ctx.restore();
         ctx.beginPath(); ctx.arc(p.x + p.w, p.y + p.h, 14 / s, 0, Math.PI * 2); ctx.fillStyle = "#2196F3"; ctx.fill();
       }
     });
-    const del = $(".an-del", el);
-    del.hidden = selected < 0;
+    const acts = $(".an-actions", el);
+    acts.hidden = selected < 0;
     if (selected >= 0) {
       const p = placed[selected], r = cv.getBoundingClientRect(), sr = $(".an-stage", el).getBoundingClientRect(), k = r.width / W;
-      del.style.top = Math.max(4, r.top - sr.top + p.y * k - 44) + "px";
-      del.style.left = Math.min(sr.width - 120, Math.max(4, r.left - sr.left + p.x * k)) + "px";
+      $(".an-edit", acts).hidden = p.kind !== "text";
+      const aw = acts.offsetWidth || 220;
+      let top = r.top - sr.top + p.y * k - 48;
+      if (top < 4) top = r.top - sr.top + (p.y + p.h) * k + 8;
+      acts.style.top = Math.min(sr.height - 44, Math.max(4, top)) + "px";
+      acts.style.left = Math.min(sr.width - aw - 4, Math.max(4, r.left - sr.left + p.x * k)) + "px";
     }
   }
 
@@ -106,7 +121,7 @@ export async function openAnnotate(page, onSave) {
     act = null;
   }
 
-  let act = null;
+  let act = null, lastTap = 0;
   cv.addEventListener("pointerdown", (e) => {
     const p = pt(e);
     cv.setPointerCapture(e.pointerId);
@@ -128,7 +143,12 @@ export async function openAnnotate(page, onSave) {
     }
     for (let i = placed.length - 1; i >= 0; i--) {
       const q = placed[i];
-      if (p.x >= q.x && p.x <= q.x + q.w && p.y >= q.y && p.y <= q.y + q.h) { selected = i; commit(); act = { kind: "move", q, dx: p.x - q.x, dy: p.y - q.y }; draw(); return; }
+      if (p.x >= q.x && p.x <= q.x + q.w && p.y >= q.y && p.y <= q.y + q.h) {
+        const now = Date.now();
+        if (selected === i && q.kind === "text" && now - (lastTap || 0) < 350) { lastTap = 0; editText(i); return; }
+        lastTap = now;
+        selected = i; commit(); act = { kind: "move", q, dx: p.x - q.x, dy: p.y - q.y }; draw(); return;
+      }
     }
     selected = -1; draw();
   });
@@ -154,7 +174,7 @@ export async function openAnnotate(page, onSave) {
     const list = await listSignatures();
     const box = $(".sig-thumbs", el); box.innerHTML = "";
     for (const s of list) {
-      if (!sigImgs.has(s.id)) sigImgs.set(s.id, await createImageBitmap(s.image));
+      if (!bitmaps.has(s.id)) bitmaps.set(s.id, await createImageBitmap(s.image));
       const u = URL.createObjectURL(s.image);
       const b = h(`<button class="sig-thumb" data-sig="${s.id}"><img src="${u}" alt="توقيع"></button>`);
       let t = null, long = false;
@@ -171,9 +191,111 @@ export async function openAnnotate(page, onSave) {
   function place(s) {
     commit();
     const w = W * 0.35, hh = w * (s.h / s.w);
-    placed = [...placed, { sigId: s.id, x: (W - w) / 2, y: (H - hh) / 2, w, h: hh }];
+    placed = [...placed, { key: s.id, kind: "sig", x: (W - w) / 2, y: (H - hh) / 2, w, h: hh }];
     selected = placed.length - 1; draw();
-    toast("اسحب التوقيع لمكانه، واسحب الدائرة لتغيير الحجم");
+    toast("اسحب العنصر لمكانه، واسحب الدائرة لتغيير الحجم");
+  }
+
+  /** يضع صورة (نص/أيقونة/صورة) في منتصف الصفحة. width: العرض المطلوب بكسلات الصفحة */
+  function placeBitmap(bmp, kind, width, extra = {}) {
+    commit();
+    const key = uid();
+    bitmaps.set(key, bmp);
+    const w = Math.min(W * 0.92, width), hh = w * (bmp.height / bmp.width);
+    placed = [...placed, { key, kind, x: (W - w) / 2, y: (H - hh) / 2, w, h: hh, ...extra }];
+    selected = placed.length - 1; draw();
+    toast("اسحب العنصر لمكانه، واسحب الدائرة لتغيير الحجم");
+  }
+  // حجم خط افتراضي مناسب للصفحة
+  const lineH = () => Math.max(24, H / 32);
+
+  async function textDialog(init = { text: "", color: "#000000", bold: true, bg: "none", align: "auto" }) {
+    let st = { ...init };
+    const BGS = [["none", "بدون خلفية"], ["white", "أبيض"], ["yellow", "تظليل أصفر"], ["box", "إطار"]];
+    const r = await dialog({
+      title: init.text ? "تعديل النص" : "إضافة نص",
+      body: `<textarea class="field-input note-area" dir="auto" placeholder="اكتب أي جملة أو كلمة…" style="min-height:110px">${esc(init.text)}</textarea>
+        <p class="hint-text">اللون</p>
+        <div class="swatches">${COLORS.filter((c) => c !== "#ffeb3b").map((c) => `<button class="sw${c === st.color ? " on" : ""}" data-tc="${c}" style="background:${c}"></button>`).join("")}
+          <label class="sw custom" title="لون مخصص">🎨<input type="color" data-tp="color" value="${st.color}"></label></div>
+        <p class="hint-text">الخلفية</p>
+        <div class="seg seg-sm">${BGS.map(([k, l]) => `<button data-bg="${k}" class="${k === st.bg ? "on" : ""}">${l}</button>`).join("")}</div>
+        <label class="chk" style="margin-top:10px"><input type="checkbox" data-tp="bold" ${st.bold ? "checked" : ""}> خط عريض</label>
+        <div class="text-preview"></div>`,
+      buttons: [{ label: "إلغاء", value: null }, { label: init.text ? "حفظ" : "إضافة", primary: true, action: (b) => { st.text = $("textarea", b).value.trim(); return st.text ? st : false; } }],
+      onMount: (b) => {
+        const prev = () => {
+          const pv = $(".text-preview", b); pv.innerHTML = "";
+          st.text = $("textarea", b).value.trim();
+          if (st.text) { const c = makeTextBitmap(st); c.style.maxWidth = "100%"; c.style.maxHeight = "90px"; pv.appendChild(c); }
+        };
+        $$("[data-tc]", b).forEach((x) => (x.onclick = () => { st.color = x.dataset.tc; $$("[data-tc]", b).forEach((y) => y.classList.toggle("on", y === x)); prev(); }));
+        $$("[data-bg]", b).forEach((x) => (x.onclick = () => { st.bg = x.dataset.bg; $$("[data-bg]", b).forEach((y) => y.classList.toggle("on", y === x)); prev(); }));
+        $('[data-tp="color"]', b).oninput = (e) => { st.color = e.target.value; prev(); };
+        $('[data-tp="bold"]', b).onchange = (e) => { st.bold = e.target.checked; prev(); };
+        $("textarea", b).oninput = prev;
+        setTimeout(() => $("textarea", b).focus(), 60); prev();
+      },
+    });
+    return r || null;
+  }
+
+  async function addText() {
+    const st = await textDialog();
+    if (!st) return;
+    const bmp = makeTextBitmap(st);
+    placeBitmap(bmp, "text", bmp.width * (lineH() / TEXT_PX), { style: st });
+  }
+  async function editText(i) {
+    const it = placed[i];
+    const st = await textDialog(it.style);
+    if (!st) return;
+    commit();
+    const bmp = makeTextBitmap(st), k = it.w / bitmaps.get(it.key).width;
+    const key = uid(); bitmaps.set(key, bmp);
+    const w = Math.min(W * 0.95, bmp.width * k), hh = w * bmp.height / bmp.width;
+    placed = placed.map((p, j) => (j === i ? { ...p, key, style: st, w, h: hh } : p));
+    selected = i; draw();
+  }
+
+  async function addIcon() {
+    let color = "#d32f2f";
+    const r = await dialog({
+      title: "أيقونة أو ختم",
+      body: `<div class="swatches">${COLORS.filter((c) => c !== "#ffffff" && c !== "#ffeb3b").map((c) => `<button class="sw${c === color ? " on" : ""}" data-ic="${c}" style="background:${c}"></button>`).join("")}</div>
+        <p class="hint-text">أيقونات (بلون مختار)</p>
+        <div class="icon-grid">${SYMBOLS.map((g) => `<button data-sym="${g}">${g}</button>`).join("")}</div>
+        <p class="hint-text">رموز ملوّنة</p>
+        <div class="icon-grid">${EMOJIS.map((g) => `<button data-emo="${g}">${g}</button>`).join("")}</div>
+        <p class="hint-text">أختام</p>
+        <div class="stamp-grid">${STAMPS.map((t) => `<button data-stamp="${esc(t)}">${esc(t)}</button>`).join("")}</div>`,
+      buttons: [{ label: "إلغاء", value: null }],
+      onMount: (b, done) => {
+        const paint = () => $$("[data-sym], .stamp-grid button", b).forEach((x) => { x.style.color = color; x.style.borderColor = x.dataset.stamp ? color : ""; });
+        $$("[data-ic]", b).forEach((x) => (x.onclick = () => { color = x.dataset.ic; $$("[data-ic]", b).forEach((y) => y.classList.toggle("on", y === x)); paint(); }));
+        $$("[data-sym]", b).forEach((x) => (x.onclick = () => done({ type: "sym", v: x.dataset.sym, color })));
+        $$("[data-emo]", b).forEach((x) => (x.onclick = () => done({ type: "emo", v: x.dataset.emo })));
+        $$("[data-stamp]", b).forEach((x) => (x.onclick = () => done({ type: "stamp", v: x.dataset.stamp, color })));
+        paint();
+      },
+    });
+    if (!r) return;
+    if (r.type === "stamp") { const bmp = makeStampBitmap(r.v, r.color); placeBitmap(bmp, "icon", W * 0.42); }
+    else { const bmp = makeGlyphBitmap(r.v, r.type === "sym" ? r.color : null); placeBitmap(bmp, "icon", W * 0.12); }
+  }
+
+  async function addImage() {
+    const files = await pickFiles({ accept: "image/*" });
+    if (!files.length) return;
+    busy(true);
+    try {
+      let c = Imaging.scaleToMax(await Imaging.loadFile(files[0]), 1600);
+      busy(false);
+      const cut = await confirmDlg("إزالة الخلفية؟", "يمكن جعل الخلفية الفاتحة شفافة (مناسب للشعارات والأختام الممسوحة).", "إزالة الخلفية", false);
+      if (cut) c = Imaging.extractSignature(c);
+      placeBitmap(c, "image", W * 0.4);
+    } catch (e) { console.error(e); toast("تعذّر فتح الصورة"); }
+    finally { busy(false); }
   }
 
   async function addSignature() {
@@ -214,6 +336,15 @@ export async function openAnnotate(page, onSave) {
     else if (a === "undo" && undo.length) { redo.push(snapshot()); restore(undo.pop()); }
     else if (a === "redo" && redo.length) { undo.push(snapshot()); restore(redo.pop()); }
     else if (a === "addsig") addSignature();
+    else if (a === "addtext") addText();
+    else if (a === "addicon") addIcon();
+    else if (a === "addimage") addImage();
+    else if (a === "edititem" && selected >= 0 && placed[selected].kind === "text") editText(selected);
+    else if (a === "dupitem" && selected >= 0) {
+      commit(); const q = placed[selected];
+      placed = [...placed, { ...q, x: Math.min(W - q.w, q.x + W * 0.04), y: Math.min(H - q.h, q.y + W * 0.04) }];
+      selected = placed.length - 1; draw();
+    }
     else if (a === "brush") setMode("pen");
     else if (a === "eraser") setMode(mode === "eraser" ? "pen" : "eraser");
     else if (a === "pendone") setMode("none");
@@ -223,7 +354,7 @@ export async function openAnnotate(page, onSave) {
       busy(true, "جارٍ الحفظ…");
       const out = Imaging.makeCanvas(W, H), o = out.getContext("2d");
       o.drawImage(base, 0, 0); o.drawImage(penLayer, 0, 0);
-      placed.forEach((p) => { const img = sigImgs.get(p.sigId); if (img) o.drawImage(img, p.x, p.y, p.w, p.h); });
+      placed.forEach((p) => { const img = bitmaps.get(p.key); if (img) o.drawImage(img, p.x, p.y, p.w, p.h); });
       dirtyGuard = false;
       await onSave(out);
       busy(false); back();
@@ -292,4 +423,67 @@ function drawSignature(onDone) {
     }
   });
   push({ el, onShow: () => requestAnimationFrame(layout) });
+}
+
+/* ---------- رسم النصوص والأيقونات والأختام كصور ---------- */
+const TEXT_PX = 96;
+const SYMBOLS = ["✓", "✔", "✗", "✘", "★", "☆", "●", "○", "■", "□", "☑", "☒", "➜", "←", "↑", "↓", "↔", "⚠", "♥", "✚", "✱", "①", "②", "③"];
+const EMOJIS = ["✅", "❌", "⭐", "📌", "❗", "❓", "👍", "👎", "✋", "🔴", "🟢", "🔵", "📎", "📅", "☎️", "✉️"];
+const STAMPS = ["تمت الموافقة", "مرفوض", "عاجل", "سري", "تم الاستلام", "مدفوع", "نسخة طبق الأصل", "للاطلاع", "مراجعة", "APPROVED", "PAID", "COPY"];
+const hasArabic = (t) => /[\u0600-\u06FF]/.test(t);
+
+function makeTextBitmap(st) {
+  const lines = st.text.split(/\n/);
+  const m = document.createElement("canvas").getContext("2d");
+  const font = `${st.bold ? 700 : 400} ${TEXT_PX}px Cairo, sans-serif`;
+  m.font = font;
+  const pad = st.bg === "none" ? 8 : 28, lh = TEXT_PX * 1.45;
+  const w = Math.ceil(Math.max(...lines.map((l) => m.measureText(l).width), 10) + pad * 2);
+  const hh = Math.ceil(lines.length * lh + pad * 2 - TEXT_PX * 0.3);
+  const c = Imaging.makeCanvas(w, hh), x = c.getContext("2d");
+  if (st.bg === "white" || st.bg === "yellow") { x.fillStyle = st.bg === "white" ? "#ffffff" : "rgba(255,235,59,.75)"; roundRect(x, 0, 0, w, hh, 18); x.fill(); }
+  if (st.bg === "box") { x.lineWidth = 6; x.strokeStyle = st.color; roundRect(x, 3, 3, w - 6, hh - 6, 16); x.stroke(); }
+  x.font = font; x.fillStyle = st.color; x.textBaseline = "top";
+  lines.forEach((l, i) => {
+    const rtl = hasArabic(l);
+    x.direction = rtl ? "rtl" : "ltr"; x.textAlign = "center";
+    x.fillText(l, w / 2, pad + i * lh - TEXT_PX * 0.12);
+  });
+  return c;
+}
+
+function makeGlyphBitmap(g, color) {
+  const size = 220, c = Imaging.makeCanvas(size, size), x = c.getContext("2d");
+  x.font = `${size * 0.8}px "Segoe UI Symbol", "Apple Color Emoji", "Noto Color Emoji", "Segoe UI Emoji", Cairo, sans-serif`;
+  x.textAlign = "center"; x.textBaseline = "middle"; x.fillStyle = color || "#000";
+  x.fillText(g, size / 2, size / 2 + size * 0.04);
+  return trim(c);
+}
+
+function makeStampBitmap(text, color) {
+  const m = document.createElement("canvas").getContext("2d");
+  const font = `800 ${TEXT_PX}px Cairo, sans-serif`; m.font = font;
+  const tw = m.measureText(text).width, pad = 46, w = Math.ceil(tw + pad * 2), hh = Math.ceil(TEXT_PX * 1.7);
+  const c = Imaging.makeCanvas(w, hh), x = c.getContext("2d");
+  x.globalAlpha = 0.88; x.strokeStyle = color; x.fillStyle = color;
+  x.lineWidth = 9; roundRect(x, 6, 6, w - 12, hh - 12, 22); x.stroke();
+  x.lineWidth = 3; roundRect(x, 20, 20, w - 40, hh - 40, 14); x.stroke();
+  x.font = font; x.textAlign = "center"; x.textBaseline = "middle"; x.direction = hasArabic(text) ? "rtl" : "ltr";
+  x.fillText(text, w / 2, hh / 2 + TEXT_PX * 0.06);
+  return c;
+}
+
+function roundRect(x, l, t, w, h, r) {
+  x.beginPath(); x.moveTo(l + r, t); x.arcTo(l + w, t, l + w, t + h, r); x.arcTo(l + w, t + h, l, t + h, r);
+  x.arcTo(l, t + h, l, t, r); x.arcTo(l, t, l + w, t, r); x.closePath();
+}
+
+function trim(c) {
+  const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+  let a = c.width, b = c.height, e = -1, f = -1;
+  for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 8) { if (x < a) a = x; if (x > e) e = x; if (y < b) b = y; if (y > f) f = y; }
+  if (e < 0) return c;
+  const o = Imaging.makeCanvas(e - a + 9, f - b + 9);
+  o.getContext("2d").drawImage(c, a - 4, b - 4, o.width, o.height, 0, 0, o.width, o.height);
+  return o;
 }
