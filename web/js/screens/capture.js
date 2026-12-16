@@ -263,7 +263,7 @@ export function openCrop(item, opts) {
     return best;
   };
   let edgeStart = null;
-  /** العدسة: فوق النقطة المسحوبة مباشرة، داخل حدود الصورة، بخطين متقاطعين (مثل التطبيق) */
+  /** العدسة: أعلى الصورة في الجهة المعاكسة لمكان السحب، بخطين متقاطعين (مثل التطبيق) */
   function showLoupe(p) {
     const st = $(".crop-stage", el).getBoundingClientRect(), r = cv.getBoundingClientRect();
     const css = Math.round(Math.max(110, Math.min(180, st.width * 0.3)));
@@ -278,12 +278,15 @@ export function openCrop(item, opts) {
     const acc = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#178F80";
     lctx.strokeStyle = acc; lctx.lineWidth = 2 * dpr; lctx.beginPath();
     lctx.moveTo(size / 2, 0); lctx.lineTo(size / 2, size); lctx.moveTo(0, size / 2); lctx.lineTo(size, size / 2); lctx.stroke();
-    // مركز العدسة على النقطة، مع إبقائها داخل حدود الصورة المعروضة
-    let cx = r.left - st.left + p.x * k, cy = r.top - st.top + p.y * k;
-    const minX = Math.max(0, r.left - st.left) + css / 2, maxX = Math.min(st.width, r.right - st.left) - css / 2;
-    const minY = Math.max(0, r.top - st.top) + css / 2, maxY = Math.min(st.height, r.bottom - st.top) - css / 2;
-    cx = minX > maxX ? st.width / 2 : Math.max(minX, Math.min(maxX, cx));
-    cy = minY > maxY ? st.height / 2 : Math.max(minY, Math.min(maxY, cy));
+    // العدسة في أعلى الصورة بالجهة المعاكسة لمكان السحب حتى لا يغطيها الإصبع (مثل التطبيق)
+    const px = r.left - st.left + p.x * k;
+    const left = Math.max(0, r.left - st.left), right = Math.min(st.width, r.right - st.left);
+    const top = Math.max(0, r.top - st.top);
+    const onLeftHalf = px < (left + right) / 2;
+    let cx = onLeftHalf ? right - css / 2 : left + css / 2;
+    let cy = top + css / 2;
+    cx = Math.max(css / 2, Math.min(st.width - css / 2, cx));
+    cy = Math.max(css / 2, Math.min(st.height - css / 2, cy));
     loupe.style.left = cx - css / 2 + "px"; loupe.style.top = cy - css / 2 + "px"; loupe.style.right = "auto";
     loupe.hidden = false;
   }
