@@ -1,6 +1,7 @@
-/* معالجة الصور: كشف الحواف، تصحيح المنظور، الفلاتر — كلها داخل المتصفح بدون إنترنت */
-const Imaging = (() => {
-  const MAX_SIDE = 2400;
+// معالجة الصور: كشف الحواف، تصحيح المنظور، الفلاتر — كلها داخل المتصفح بدون إنترنت
+export const Imaging = (() => {
+  let MAX_SIDE = 3508;
+  function setMaxSide(v) { MAX_SIDE = v; }
 
   function makeCanvas(w, h) {
     const c = document.createElement("canvas");
@@ -224,57 +225,92 @@ const Imaging = (() => {
     return bg;
   }
 
-  function applyFilter(canvas, filter) {
+  /** فلاتر مطابقة للتطبيق: الأصلي / صورة / وثيقة / واضح + ملوّن أو رمادي + السطوع والتباين */
+  function applyFilter(canvas, mode, colored = true, brightness = 0, contrast = 1) {
     const w = canvas.width, h = canvas.height;
     const out = makeCanvas(w, h);
-    const octx = out.getContext("2d");
+    const octx = out.getContext("2d", { willReadFrequently: true });
     octx.drawImage(canvas, 0, 0);
-    if (filter === "original") return out;
-
+    if (mode === "ORIGINAL" && colored && brightness === 0 && contrast === 1) return out;
     const img = octx.getImageData(0, 0, w, h), d = img.data, n = w * h;
-    const gray = toGray(d, n);
 
-    if (filter === "gray") {
-      let lo = 255, hi = 0;
-      const hist = new Uint32Array(256); for (let i = 0; i < n; i++) hist[gray[i]]++;
-      let acc = 0; for (let i = 0; i < 256; i++) { acc += hist[i]; if (acc > n * 0.01) { lo = i; break; } }
-      acc = 0; for (let i = 255; i >= 0; i--) { acc += hist[i]; if (acc > n * 0.01) { hi = i; break; } }
-      const k = 255 / Math.max(1, hi - lo);
-      for (let i = 0, j = 0; i < n; i++, j += 4) d[j] = d[j + 1] = d[j + 2] = (gray[i] - lo) * k;
-    } else if (filter === "enhance") {
+    if (mode === "LIGHTEN") {
+      // مستويات تلقائية من أغمق وأفتح 2% من البكسلات
+      const hist = new Uint32Array(256), step = Math.max(1, Math.floor(Math.sqrt(n / 10000)));
+      let cnt = 0;
+      for (let y = 0; y < h; y += step) for (let x = 0; x < w; x += step) {
+        const j = (y * w + x) * 4; hist[((d[j] + d[j + 1] + d[j + 2]) / 3) | 0]++; cnt++;
+      }
+      const lim = cnt * 0.02;
+      let acc = 0, black = 0; while (acc < lim && black < 255) acc += hist[black++];
+      acc = 0; let white = 255; while (acc < lim && white > 0) acc += hist[white--];
+      const range = white - black, lut = new Uint8ClampedArray(256);
+      for (let x = 0; x < 256; x++) lut[x] = range <= 0 ? x : x <= black ? 0 : x >= white ? 255 : Math.round((x - black) / range * 255);
+      for (let j = 0; j < d.length; j += 4) { d[j] = lut[d[j]]; d[j + 1] = lut[d[j + 1]]; d[j + 2] = lut[d[j + 2]]; }
+    } else if (mode === "DOCUMENT" || mode === "DOCUMENT_STRONG") {
+      const strong = mode === "DOCUMENT_STRONG";
+      const gray = toGray(d, n);
       const bg = estimateBackground(gray, w, h);
+      const k1 = strong ? 1.7 : 1.3;
       for (let i = 0, j = 0; i < n; i++, j += 4) {
         const k = 255 / Math.max(40, bg[i]);
         for (let c = 0; c < 3; c++) {
-          let v = d[j + c] * k;              // إزالة الظل وتبييض الورق
-          v = (v - 255) * 1.35 + 255;        // زيادة تباين الحبر
+          let v = d[j + c] * k;            // إزالة الظل وتبييض الورق
+          v = (v - 255) * k1 + 255;        // تقوية الحبر
           d[j + c] = v;
         }
       }
-      // توازن الألوان: اجعل لون الورق أبيض تماماً بدل المائل للأصفر
-      const hist = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
-      for (let j = 0; j < d.length; j += 16) { hist[0][d[j]]++; hist[1][d[j + 1]]++; hist[2][d[j + 2]]++; }
+      // توازن الألوان: لون الورق أبيض تماماً
+      const hs = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
+      for (let j = 0; j < d.length; j += 16) { hs[0][d[j]]++; hs[1][d[j + 1]]++; hs[2][d[j + 2]]++; }
       const total = Math.ceil(n / 4);
-      const lut = hist.map((hc) => {
+      const luts = hs.map((hc) => {
         let acc = 0, p = 255;
         for (let i = 255; i >= 0; i--) { acc += hc[i]; if (acc > total * 0.3) { p = i; break; } }
         const k = 255 / Math.max(120, p), t = new Uint8ClampedArray(256);
         for (let i = 0; i < 256; i++) t[i] = i * k;
         return t;
       });
-      for (let j = 0; j < d.length; j += 4) { d[j] = lut[0][d[j]]; d[j + 1] = lut[1][d[j + 1]]; d[j + 2] = lut[2][d[j + 2]]; }
-    } else if (filter === "bw") {
-      const bg = estimateBackground(gray, w, h);
-      const norm = new Float32Array(n);
-      for (let i = 0; i < n; i++) norm[i] = Math.min(255, gray[i] * 255 / Math.max(40, bg[i]));
-      const r = Math.max(6, Math.round(Math.max(w, h) / 70));
-      const local = boxBlur(norm, w, h, r);
-      for (let i = 0, j = 0; i < n; i++, j += 4) {
-        const v = norm[i] < local[i] - 12 || norm[i] < 110 ? 0 : 255;
-        d[j] = d[j + 1] = d[j + 2] = v;
+      for (let j = 0; j < d.length; j += 4) { d[j] = luts[0][d[j]]; d[j + 1] = luts[1][d[j + 1]]; d[j + 2] = luts[2][d[j + 2]]; }
+      if (strong) {
+        // منحنى S لتوضيح أكثر
+        const sc = new Uint8ClampedArray(256);
+        for (let i = 0; i < 256; i++) sc[i] = (1 - Math.cos(Math.pow(i / 255, 0.7) * Math.PI)) * 0.5 * 255;
+        for (let j = 0; j < d.length; j += 4) { d[j] = sc[d[j]]; d[j + 1] = sc[d[j + 1]]; d[j + 2] = sc[d[j + 2]]; }
       }
     }
+    if (!colored) {
+      for (let j = 0; j < d.length; j += 4) { const g = (d[j] * 77 + d[j + 1] * 150 + d[j + 2] * 29) >> 8; d[j] = d[j + 1] = d[j + 2] = g; }
+    }
+    if (brightness !== 0 || contrast !== 1) {
+      const lut = new Uint8ClampedArray(256);
+      for (let i = 0; i < 256; i++) lut[i] = (i - 128) * contrast + 128 + brightness * 2.55;
+      for (let j = 0; j < d.length; j += 4) { d[j] = lut[d[j]]; d[j + 1] = lut[d[j + 1]]; d[j + 2] = lut[d[j + 2]]; }
+    }
     octx.putImageData(img, 0, 0);
+    return out;
+  }
+
+  /** يجعل الخلفية الفاتحة شفافة (لتوقيع ممسوح من صورة) ويقص الأطراف الفارغة */
+  function extractSignature(canvas) {
+    const w = canvas.width, h = canvas.height;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const img = ctx.getImageData(0, 0, w, h), d = img.data, n = w * h;
+    const gray = toGray(d, n);
+    const bg = estimateBackground(gray, w, h);
+    let minX = w, minY = h, maxX = -1, maxY = -1;
+    for (let i = 0, j = 0; i < n; i++, j += 4) {
+      const r = gray[i] / Math.max(40, bg[i]);
+      const a = r > 0.82 ? 0 : r < 0.55 ? 255 : Math.round((0.82 - r) / 0.27 * 255);
+      d[j + 3] = a;
+      if (a > 40) { const x = i % w, y = (i / w) | 0; if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; }
+    }
+    ctx.putImageData(img, 0, 0);
+    if (maxX < 0) return canvas;
+    const pad = 8;
+    minX = Math.max(0, minX - pad); minY = Math.max(0, minY - pad); maxX = Math.min(w - 1, maxX + pad); maxY = Math.min(h - 1, maxY + pad);
+    const out = makeCanvas(maxX - minX + 1, maxY - minY + 1);
+    out.getContext("2d").drawImage(canvas, minX, minY, out.width, out.height, 0, 0, out.width, out.height);
     return out;
   }
 
@@ -290,8 +326,26 @@ const Imaging = (() => {
     return out;
   }
 
-  function toBlob(canvas, quality = 0.9) {
-    return new Promise((res) => canvas.toBlob(res, "image/jpeg", quality));
+  function toBlob(canvas, quality = 0.9, type = "image/jpeg") {
+    return new Promise((res) => canvas.toBlob(res, type, quality));
+  }
+
+  /** يرسم صورة محفوظة (Blob) على Canvas */
+  async function blobToCanvas(blob) {
+    const bmp = await createImageBitmap(blob);
+    const c = makeCanvas(bmp.width, bmp.height);
+    c.getContext("2d").drawImage(bmp, 0, 0);
+    if (bmp.close) bmp.close();
+    return c;
+  }
+
+  function scaleToMax(canvas, max) {
+    const s = Math.min(1, max / Math.max(canvas.width, canvas.height));
+    if (s === 1) return canvas;
+    const c = makeCanvas(canvas.width * s, canvas.height * s);
+    const ctx = c.getContext("2d"); ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(canvas, 0, 0, c.width, c.height);
+    return c;
   }
 
   function thumbnail(canvas, max = 360) {
@@ -303,5 +357,5 @@ const Imaging = (() => {
     return c;
   }
 
-  return { loadFile, detectQuad, defaultQuad, fullQuad, warp, applyFilter, rotate, toBlob, thumbnail, makeCanvas };
+  return { setMaxSide, loadFile, detectQuad, defaultQuad, fullQuad, warp, applyFilter, extractSignature, rotate, toBlob, blobToCanvas, scaleToMax, thumbnail, makeCanvas };
 })();

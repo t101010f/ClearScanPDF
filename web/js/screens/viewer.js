@@ -1,0 +1,236 @@
+// عارض المستند: الصفحات، القوائم، الملاحظة، متحسس النص، الترجمة
+import { $, $$, h, esc, push, back, toast, busy, menu, dialog, confirmDlg, sheet, plural } from "../ui.js";
+import { getDoc, getPages, deletePage, touch, trashDocs, updatePageImage, createDoc, pageRecord, addPages } from "../store.js";
+import { DB } from "../db.js";
+import { OPTIONS } from "../settings.js";
+import { startCapture, editSavedPage } from "./capture.js";
+import { openReorder } from "./reorder.js";
+import { openAnnotate } from "./annotate.js";
+import { openExport } from "./exportscreen.js";
+import { renameDocDlg, emailDoc, printDoc, saveToGallery } from "../actions.js";
+import { recognize, ensureTranslator, translatePage, modelState } from "../ocr.js";
+import { Imaging } from "../imaging.js";
+
+export async function openViewer(docId, startIndex = 0) {
+  let doc = await getDoc(docId);
+  let pages = [];
+  let idx = startIndex;
+  const urls = [];
+
+  const el = h(`<section class="viewer">
+    <header class="topbar">
+      <button class="icon-btn" data-a="back" aria-label="رجوع">→</button>
+      <h1 class="v-title"></h1>
+      <button class="icon-btn" data-a="edit" aria-label="قص وتعديل الصفحة">✂️</button>
+      <button class="icon-btn" data-a="sign" aria-label="إضافة توقيع">✍️</button>
+      <button class="icon-btn" data-a="opts" aria-label="خيارات">⋮</button>
+    </header>
+    <div class="pager"></div>
+    <p class="v-indicator"></p>
+    <footer class="actionbar">
+      <button data-a="note"><span>📝</span>ملاحظة</button>
+      <button data-a="ocr"><span>🔤</span>متحسس النص</button>
+      <button data-a="translate"><span>🌐</span>ترجمة</button>
+      <button data-a="share"><span>↗️</span>مشاركة</button>
+      <button data-a="more"><span>⋯</span>المزيد</button>
+    </footer>
+  </section>`);
+  const pager = $(".pager", el);
+
+  async function load(keepIdx = true) {
+    doc = await getDoc(docId);
+    pages = await getPages(docId);
+    urls.forEach(URL.revokeObjectURL); urls.length = 0;
+    pager.innerHTML = "";
+    $(".v-title", el).textContent = doc.title;
+    if (!pages.length) pager.appendChild(h(`<p class="empty-note">لا توجد صفحات في هذا المستند</p>`));
+    pages.forEach((p, i) => {
+      const u = URL.createObjectURL(p.image); urls.push(u);
+      pager.appendChild(h(`<div class="pg" data-i="${i}"><img src="${u}" alt="صفحة ${i + 1}" draggable="false"></div>`));
+    });
+    idx = keepIdx ? Math.min(idx, Math.max(0, pages.length - 1)) : 0;
+    requestAnimationFrame(() => { scrollTo(idx, false); indicator(); });
+  }
+  function scrollTo(i, smooth = true) {
+    const pg = pager.children[i]; if (!pg) return;
+    pager.scrollTo({ left: pg.offsetLeft - (pager.clientWidth - pg.clientWidth) / 2, behavior: smooth ? "smooth" : "auto" });
+  }
+  function indicator() {
+    $(".v-indicator", el).textContent = pages.length ? `الصفحة ${idx + 1} من ${pages.length}` : "";
+  }
+  pager.addEventListener("scroll", () => {
+    const center = pager.scrollLeft + pager.clientWidth / 2;
+    let best = 0, bd = Infinity;
+    Array.from(pager.children).forEach((c, i) => { const d = Math.abs(c.offsetLeft + c.clientWidth / 2 - center); if (d < bd) { bd = d; best = i; } });
+    if (best !== idx) { idx = best; indicator(); }
+  }, { passive: true });
+  // تكبير بالنقر المزدوج
+  pager.addEventListener("dblclick", (e) => { const pg = e.target.closest(".pg"); if (pg) pg.classList.toggle("zoomed"); });
+
+  const page = () => pages[idx];
+
+  async function optionsMenu() {
+    menu([
+      { icon: "📷", label: "إضافة صفحة من الكاميرا", action: () => startCapture({ source: "camera", doc, onDone: () => load() }) },
+      { icon: "🖼️", label: "إضافة صفحة من المعرض", action: () => startCapture({ source: "gallery", doc, onDone: () => load() }) },
+      { icon: "🔢", label: "ترتيب الصفحات", action: () => pages.length && openReorder(doc, () => load()) },
+      "-",
+      { icon: "✍️", label: "إضافة توقيع", action: sign, disabled: !pages.length },
+      { icon: "✂️", label: "تعديل الصفحة", action: editPage, disabled: !pages.length },
+      { icon: "🗑️", label: "حذف هذه الصفحة", action: delPage, disabled: !pages.length, danger: true },
+      "-",
+      { icon: "✏️", label: "إعادة تسمية", action: async () => { if (await renameDocDlg(doc.id)) load(); } },
+      { icon: "⚙️", label: "إعدادات PDF", action: pdfSettings },
+      { icon: "🗑️", label: "نقل المستند إلى المهملات", danger: true, action: async () => {
+        if (await confirmDlg("حذف المستند", "سينتقل المستند إلى المهملات ويمكن استعادته خلال 30 يوماً.")) { await trashDocs([doc.id]); toast("نُقل المستند إلى المهملات"); back(); }
+      } },
+    ], doc.title);
+  }
+
+  function editPage() {
+    const p = page(); if (!p) return;
+    editSavedPage(p, async (item) => {
+      busy(true);
+      Object.assign(p, { original: item.original, quad: item.quad, mode: item.mode, colored: item.colored, brightness: item.brightness, contrast: item.contrast, rot: item.rot });
+      await updatePageImage(p, item.result);
+      await touch(doc);
+      busy(false); toast("تم تحديث الصفحة");
+      load();
+    });
+  }
+
+  function sign() {
+    const p = page(); if (!p) return;
+    openAnnotate(p, async (canvas) => {
+      await updatePageImage(p, canvas); await touch(doc); toast("تم الحفظ"); load();
+    });
+  }
+
+  async function delPage() {
+    const p = page(); if (!p) return;
+    if (pages.length === 1) {
+      if (await confirmDlg("حذف المستند", "هذه آخر صفحة. حذفها ينقل المستند كله إلى المهملات.")) { await trashDocs([doc.id]); back(); }
+      return;
+    }
+    if (!(await confirmDlg("حذف هذه الصفحة", `الصفحة ${idx + 1} ستُحذف نهائياً.`))) return;
+    await deletePage(doc, p.id);
+    toast("تم حذف الصفحة"); load();
+  }
+
+  async function pdfSettings() {
+    let size = doc.pdfPageSize || "A4", q = doc.pdfQuality || 100;
+    const r = await dialog({
+      title: "إعدادات PDF",
+      body: `<div class="radio-list">${Object.entries(OPTIONS.pdfPageSize).map(([k, v]) => `<button class="radio-row${k === size ? " on" : ""}" data-k="${k}"><span class="radio"></span><span>${v[0]}</span></button>`).join("")}</div>
+        <label class="slider-row">الجودة: <output>${q}%</output><input type="range" min="10" max="100" step="1" value="${q}"></label>`,
+      buttons: [{ label: "إلغاء", value: false }, { label: "حفظ", value: true, primary: true }],
+      onMount: (b) => {
+        $$("[data-k]", b).forEach((r) => (r.onclick = () => { size = r.dataset.k; $$("[data-k]", b).forEach((x) => x.classList.toggle("on", x === r)); }));
+        const i = $("input", b); i.oninput = () => { q = +i.value; $("output", b).textContent = q + "%"; };
+      },
+    });
+    if (r) { doc.pdfPageSize = size; doc.pdfQuality = q; await touch(doc); toast("تم الحفظ"); }
+  }
+
+  async function note() {
+    const r = await dialog({
+      title: "ملاحظة",
+      body: `<textarea class="field-input note-area" placeholder="اكتب ملاحظة لهذا المستند">${esc(doc.note || "")}</textarea>`,
+      buttons: [{ label: "إلغاء", value: null }, { label: "حفظ", primary: true, action: (b) => $("textarea", b).value }],
+    });
+    if (r !== null && r !== undefined) { doc.note = r; await touch(doc); toast("تم حفظ الملاحظة"); }
+  }
+
+  async function ocr() {
+    const p = page(); if (!p) return;
+    const box = h(`<div class="ocr-box"><p class="hint-text">جارٍ التعرف على النص…</p></div>`);
+    sheet(box, `النص المستخرج — صفحة ${idx + 1}`);
+    try {
+      if (p.ocrText == null) { p.ocrText = await recognize(p.image); await DB.put("pages", p); }
+      box.innerHTML = "";
+      if (!p.ocrText) { box.appendChild(h(`<p class="hint-text">لم يُعثر على نص في هذه الصفحة</p>`)); return; }
+      const ta = h(`<textarea class="field-input ocr-text" dir="auto"></textarea>`); ta.value = p.ocrText;
+      const btns = h(`<div class="row-btns"><button class="btn primary">📋 نسخ</button><button class="btn ghost">↗️ مشاركة</button><button class="btn ghost">💾 حفظ التعديل</button></div>`);
+      const [copy, share, saveB] = $$("button", btns);
+      copy.onclick = async () => { await navigator.clipboard.writeText(ta.value).catch(() => {}); toast("تم النسخ"); };
+      share.onclick = () => navigator.share ? navigator.share({ text: ta.value }).catch(() => {}) : copy.onclick();
+      saveB.onclick = async () => { p.ocrText = ta.value; await DB.put("pages", p); toast("تم الحفظ"); };
+      box.append(ta, btns);
+    } catch (e) { console.error(e); box.innerHTML = `<p class="hint-text">تعذّر التعرف على النص</p>`; }
+  }
+
+  async function translate() {
+    if (!pages.length) return;
+    let which = null;
+    await menu([
+      { icon: "📄", label: "ترجمة هذه الصفحة", action: () => (which = "page") },
+      { icon: "📚", label: "ترجمة المستند كله", action: () => (which = "all") },
+    ], "ترجمة (من الإنجليزية إلى العربية)");
+    await new Promise((r) => setTimeout(r, 30));
+    if (!which) return;
+    const st = await modelState();
+    if (st.state !== "READY") {
+      const ok = await confirmDlg("تنزيل دعم الترجمة", "نموذج الترجمة العربية غير منزَّل على هذا الجهاز (يلزم اتصال بالإنترنت لمرة واحدة، ثم تعمل الترجمة بدون إنترنت). تنزيله الآن ثم الترجمة؟", "تنزيل وترجمة", false);
+      if (!ok) return;
+    }
+    const list = which === "page" ? [page()] : pages;
+    let stop = false;
+    const prog = h(`<div><p class="t-status">جارٍ التحضير…</p><div class="progress"><div></div></div><p class="hint-text">ابقَ في هذه الشاشة حتى تنتهي الترجمة</p></div>`);
+    const dlgP = dialog({ title: "جارٍ الترجمة", body: prog, buttons: [{ label: "إيقاف", value: true }] }).then(() => (stop = true));
+    const setP = (t, v) => { $(".t-status", prog).textContent = t; $(".progress div", prog).style.width = Math.round(v * 100) + "%"; };
+    try {
+      setP("جارٍ تنزيل نموذج الترجمة…", 0);
+      const tr = await ensureTranslator((v) => setP(`جارٍ تنزيل نموذج الترجمة… ${Math.round(v * 100)}%`, v));
+      const out = []; let translated = 0, skipped = 0;
+      for (let i = 0; i < list.length && !stop; i++) {
+        setP(`الصفحة ${i + 1} من ${list.length}`, i / list.length);
+        const c = await translatePage(list[i].image, tr);
+        if (c) translated++; else skipped++;
+        out.push(c || (await Imaging.blobToCanvas(list[i].image)));
+      }
+      if (stop) return;
+      document.querySelector(".dlg-wrap")?.click();
+      const nd = await createDoc({ title: doc.title + " (مترجم)", folderId: doc.folderId });
+      const items = [];
+      for (const c of out) items.push({ original: await Imaging.toBlob(c, 0.9), quad: Imaging.fullQuad(c), mode: "ORIGINAL", colored: true, rot: 0, result: c });
+      await addPages(nd, items);
+      const go = await dialog({
+        title: "تمت الترجمة",
+        body: `<p>تم إنشاء مستند مترجم فيه ${out.length} صفحة.${skipped ? `<br>ملاحظة: ${skipped} صفحة لم يُعثر فيها على نص إنجليزي ونُسخت كما هي.` : ""}</p>`,
+        buttons: [{ label: "إغلاق", value: false }, { label: "فتح المستند المترجم", value: true, primary: true }],
+      });
+      if (go) openViewer(nd.id);
+      void translated;
+    } catch (e) {
+      console.error(e);
+      document.querySelector(".dlg-wrap")?.click();
+      toast(navigator.onLine ? "تعذّرت الترجمة" : "يلزم الإنترنت لتنزيل نموذج الترجمة أول مرة", 3500);
+    }
+    void dlgP;
+  }
+
+  el.addEventListener("click", (e) => {
+    const a = e.target.closest("[data-a]")?.dataset.a;
+    switch (a) {
+      case "back": back(); break;
+      case "edit": editPage(); break;
+      case "sign": sign(); break;
+      case "opts": optionsMenu(); break;
+      case "note": note(); break;
+      case "ocr": ocr(); break;
+      case "translate": translate(); break;
+      case "share": pages.length && openExport([doc.id], "share"); break;
+      case "more": menu([
+        { icon: "✉️", label: "إرسال بالبريد", action: () => emailDoc(doc.id) },
+        { icon: "🖨️", label: "طباعة", action: () => printDoc(doc.id) },
+        "-",
+        { icon: "🖼️", label: "حفظ إلى المعرض", action: () => saveToGallery(doc.id) },
+        { icon: "💾", label: "حفظ إلى الذاكرة", action: () => openExport([doc.id], "save") },
+      ]); break;
+    }
+  });
+
+  push({ el, onShow: () => load(), onClose: () => urls.forEach(URL.revokeObjectURL) });
+}
+
+void pageRecord; void plural;

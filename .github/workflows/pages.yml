@@ -4,7 +4,7 @@ name: نشر الموقع على GitHub Pages
 on:
   push:
     branches: [main]
-    paths: ["web/**", ".github/workflows/pages.yml"]
+    paths: ["web/**", "scripts/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -19,6 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: تحديث قائمة ملفات العمل بدون إنترنت
+        run: python3 scripts/gen_sw.py
       - name: نشر مجلد web إلى gh-pages
         run: |
           cd web

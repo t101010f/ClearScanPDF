@@ -1,10 +1,6 @@
-/* يحفظ ملفات الموقع في المتصفح ليعمل بدون إنترنت */
-const CACHE = "clearscan-v2";
-const FILES = [
-  "./", "index.html", "style.css", "app.js", "imaging.js",
-  "vendor/jspdf.umd.min.js", "cairo.ttf", "manifest.webmanifest",
-  "icons/icon-192.png", "icons/icon-512.png",
-];
+/* يحفظ كل ملفات الموقع في المتصفح ليعمل بالكامل بدون إنترنت (مولَّد تلقائياً بواسطة scripts/gen_sw.py) */
+const CACHE = "tscanner-6a8b9bc084";
+const FILES = ["./", "cairo.ttf", "icons/icon-192.png", "icons/icon-512.png", "index.html", "js/actions.js", "js/app.js", "js/db.js", "js/export.js", "js/imaging.js", "js/ocr.js", "js/screens/annotate.js", "js/screens/capture.js", "js/screens/exportscreen.js", "js/screens/library.js", "js/screens/misc.js", "js/screens/reorder.js", "js/screens/viewer.js", "js/settings.js", "js/store.js", "js/theme.js", "js/ui.js", "manifest.webmanifest", "style.css", "tessdata/ara.traineddata", "tessdata/eng.traineddata", "tools-gen-sw.txt", "vendor/jspdf.umd.min.js", "vendor/pdfjs/pdf.min.js", "vendor/pdfjs/pdf.worker.min.js", "vendor/tesseract/tesseract-core-lstm.wasm.js", "vendor/tesseract/tesseract-core-simd-lstm.wasm.js", "vendor/tesseract/tesseract.min.js", "vendor/tesseract/worker.min.js"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -12,19 +8,31 @@ self.addEventListener("install", (e) => {
 
 self.addEventListener("activate", (e) => {
   e.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith("tscanner-") && k !== CACHE && k !== "tscanner-cdn").map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
 
-// الشبكة أولاً (لأخذ آخر تحديث) ثم النسخة المحفوظة عند انقطاع الإنترنت
 self.addEventListener("fetch", (e) => {
   const req = e.request;
-  if (req.method !== "GET" || new URL(req.url).origin !== location.origin) return;
-  e.respondWith(
-    fetch(req).then((res) => {
-      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  // مكتبة الترجمة من CDN: تُحفظ بعد أول تنزيل لتعمل بدون إنترنت
+  if (url.hostname === "cdn.jsdelivr.net") {
+    e.respondWith(caches.open("tscanner-cdn").then(async (c) => {
+      const hit = await c.match(req);
+      if (hit) return hit;
+      const res = await fetch(req);
+      if (res.ok) c.put(req, res.clone());
       return res;
-    }).catch(() => caches.match(req, { ignoreSearch: true }).then((r) => r || caches.match("index.html")))
-  );
+    }));
+    return;
+  }
+  if (url.origin !== location.origin) return;
+  // ملفات الموقع: من المخزن أولاً (سريع وبدون إنترنت)، مع تحديثها في الخلفية
+  e.respondWith(caches.open(CACHE).then(async (c) => {
+    const hit = await c.match(req, { ignoreSearch: true });
+    const net = fetch(req).then((res) => { if (res.ok) c.put(req, res.clone()); return res; }).catch(() => null);
+    return hit || (await net) || (await c.match("index.html"));
+  }));
 });

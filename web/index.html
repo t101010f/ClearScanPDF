@@ -1,180 +1,23 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta name="theme-color" content="#111311">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>ClearScan PDF</title>
+<meta name="description" content="T Scanner — ماسح مستندات إلى PDF يعمل من المتصفح وبدون إنترنت">
+<title>T Scanner</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-
-<!-- ===== المكتبة: كل المستندات ===== -->
-<section id="library" class="screen active">
-  <header class="topbar">
-    <div class="brand"><img src="icons/icon-192.png" alt=""><span>ClearScan PDF</span></div>
-    <span id="offlineBadge" class="badge" hidden>بدون إنترنت</span>
-    <button class="icon-btn" data-act="open-data" aria-label="البيانات والنسخ الاحتياطي">🗄️</button>
-  </header>
-  <main class="home-main">
-    <div class="search" id="searchWrap" hidden><input id="search" type="search" placeholder="🔍 ابحث في المستندات"></div>
-    <div id="libEmpty" class="empty">
-      <div class="empty-art">📄</div>
-      <h2>ابدأ بمسح أول مستند</h2>
-      <p>صوّر الورقة أو اخترها من المعرض، ثم حدّد حوافها واحفظها PDF. كل شيء يُحفظ على جهازك ويعمل بدون إنترنت.</p>
-    </div>
-    <div id="docList" class="doclist"></div>
-  </main>
-  <footer class="bottombar">
-    <button class="btn ghost big" data-act="new-gallery"><span class="ic">🖼️</span>المعرض</button>
-    <button class="btn primary big fab" data-act="new-camera"><span class="ic">📷</span>تصوير</button>
-    <button class="btn ghost big" data-act="open-data"><span class="ic">💾</span>بياناتي</button>
-  </footer>
-</section>
-
-<!-- ===== مستند واحد: صفحاته ===== -->
-<section id="doc" class="screen">
-  <header class="topbar">
-    <button class="icon-btn" data-act="doc-back" aria-label="رجوع">→</button>
-    <input id="docName" class="docname" type="text" aria-label="اسم المستند">
-    <button class="icon-btn" data-act="doc-menu" aria-label="خيارات">⋮</button>
-  </header>
-  <main class="home-main">
-    <p id="pageCount" class="muted small center"></p>
-    <div id="grid" class="grid"></div>
-  </main>
-  <footer class="bottombar">
-    <button class="btn ghost big" data-act="add-gallery"><span class="ic">🖼️</span>المعرض</button>
-    <button class="btn primary big fab" data-act="add-camera"><span class="ic">📷</span>إضافة</button>
-    <button id="btnExport" class="btn ghost big" data-act="open-export"><span class="ic">📤</span>PDF</button>
-  </footer>
-</section>
-<input id="fileCamera" type="file" accept="image/*" capture="environment" hidden>
-<input id="fileGallery" type="file" accept="image/*" multiple hidden>
-<input id="fileBackup" type="file" accept=".json,application/json" hidden>
-
-<!-- ===== شاشة تحديد الحواف ===== -->
-<section id="crop" class="screen dark">
-  <header class="topbar">
-    <button class="icon-btn" data-act="crop-cancel" aria-label="إلغاء">✕</button>
-    <h1>حدّد حواف الورقة</h1>
-    <span class="muted small" id="cropQueue"></span>
-  </header>
-  <div class="stage" id="cropStage">
-    <canvas id="cropCanvas"></canvas>
-    <canvas id="loupe" class="loupe" width="150" height="150" hidden></canvas>
-  </div>
-  <p class="hint">اسحب الدوائر الأربع إلى زوايا الورقة</p>
-  <footer class="bottombar">
-    <button class="btn ghost" data-act="crop-auto"><span class="ic">✨</span>تلقائي</button>
-    <button class="btn ghost" data-act="crop-full"><span class="ic">⛶</span>كامل</button>
-    <button class="btn primary big" data-act="crop-next">التالي ←</button>
-  </footer>
-</section>
-
-<!-- ===== شاشة الفلاتر ===== -->
-<section id="filter" class="screen dark">
-  <header class="topbar">
-    <button class="icon-btn" data-act="filter-back" aria-label="رجوع">→</button>
-    <h1>اختر الفلتر</h1>
-    <button class="icon-btn" data-act="rotate" aria-label="تدوير">⟳</button>
-  </header>
-  <div class="stage">
-    <img id="filterPreview" alt="معاينة">
-    <div id="busy" class="busy" hidden><div class="spinner"></div></div>
-  </div>
-  <div class="chips" id="chips">
-    <button class="chip" data-filter="enhance">محسّن</button>
-    <button class="chip" data-filter="original">الأصلي</button>
-    <button class="chip" data-filter="gray">رمادي</button>
-    <button class="chip" data-filter="bw">أبيض وأسود</button>
-  </div>
-  <footer class="bottombar">
-    <button class="btn primary big wide" data-act="filter-save">✓ حفظ الصفحة</button>
-  </footer>
-</section>
-
-<!-- ===== قائمة خيارات الصفحة ===== -->
-<div id="sheetPage" class="sheet" hidden>
-  <div class="sheet-card">
-    <div class="sheet-handle"></div>
-    <h3 id="sheetPageTitle">صفحة</h3>
-    <button class="row-btn" data-act="pg-edit">✂️ تعديل الحواف والفلتر</button>
-    <button class="row-btn" data-act="pg-first">⏫ نقل إلى البداية</button>
-    <button class="row-btn" data-act="pg-prev">◀︎ نقل للخلف</button>
-    <button class="row-btn" data-act="pg-next">▶︎ نقل للأمام</button>
-    <button class="row-btn danger" data-act="pg-del">🗑️ حذف الصفحة</button>
-    <button class="row-btn muted" data-act="sheet-close">إغلاق</button>
-  </div>
-</div>
-
-<!-- ===== قائمة التصدير ===== -->
-<div id="sheetExport" class="sheet" hidden>
-  <div class="sheet-card">
-    <div class="sheet-handle"></div>
-    <h3>تصدير PDF</h3>
-    <label class="field">حجم الصفحة
-      <div class="seg" id="segSize">
-        <button data-v="a4" class="on">A4</button>
-        <button data-v="letter">Letter</button>
-        <button data-v="fit">حجم الصورة</button>
-      </div>
-    </label>
-    <label class="field">الجودة
-      <div class="seg" id="segQuality">
-        <button data-v="0.6">صغير</button>
-        <button data-v="0.8" class="on">متوسط</button>
-        <button data-v="0.92">عالي</button>
-      </div>
-    </label>
-    <button class="btn primary big wide" data-act="exp-download">⬇️ تنزيل PDF</button>
-    <button class="btn ghost big wide" data-act="exp-share" id="btnShare">↗️ مشاركة</button>
-    <button class="row-btn muted" data-act="sheet-close">إغلاق</button>
-  </div>
-</div>
-
-<!-- ===== خيارات المستند ===== -->
-<div id="sheetDoc" class="sheet" hidden>
-  <div class="sheet-card">
-    <div class="sheet-handle"></div>
-    <h3 id="sheetDocTitle">المستند</h3>
-    <button class="row-btn" data-act="doc-open">📂 فتح</button>
-    <button class="row-btn" data-act="doc-rename">✏️ إعادة تسمية</button>
-    <button class="row-btn" data-act="doc-pdf">📤 تصدير PDF</button>
-    <button class="row-btn" data-act="doc-backup">💾 نسخة احتياطية لهذا المستند</button>
-    <button class="row-btn danger" data-act="doc-delete">🗑️ حذف المستند</button>
-    <button class="row-btn muted" data-act="sheet-close">إغلاق</button>
-  </div>
-</div>
-
-<!-- ===== البيانات والنسخ الاحتياطي ===== -->
-<div id="sheetData" class="sheet" hidden>
-  <div class="sheet-card">
-    <div class="sheet-handle"></div>
-    <h3>بياناتي</h3>
-    <div class="stats" id="stats"></div>
-    <div class="folderbox">
-      <div><span class="muted small">مكان حفظ الملفات على الجهاز</span><b id="folderName">مجلد التنزيلات</b></div>
-      <button class="btn ghost" data-act="pick-folder" id="btnPickFolder">📁 اختيار مجلد</button>
-    </div>
-    <p class="muted small center" id="folderNote" hidden>متصفحك لا يسمح للمواقع باختيار مجلد، لذلك تُحفظ الملفات في مجلد التنزيلات. يمكن ذلك من Chrome أو Edge على الكمبيوتر.</p>
-    <button class="btn primary big wide" data-act="backup-all">⬇️ تصدير كل البيانات (نسخة احتياطية)</button>
-    <button class="btn ghost big wide" data-act="restore">⬆️ استيراد نسخة احتياطية</button>
-    <p class="muted small center">البيانات محفوظة داخل هذا المتصفح فقط. صدّر نسخة احتياطية لنقلها لجهاز آخر أو لحفظها.</p>
-    <button class="row-btn danger" data-act="wipe-all">🗑️ حذف كل البيانات</button>
-    <button class="row-btn muted" data-act="sheet-close">إغلاق</button>
-  </div>
-</div>
-
-<div id="toast" class="toast" hidden></div>
-
+<div id="app"></div>
+<noscript>يحتاج هذا الموقع إلى تفعيل JavaScript.</noscript>
 <script src="vendor/jspdf.umd.min.js"></script>
-<script src="imaging.js"></script>
-<script src="app.js"></script>
+<script type="module" src="js/app.js"></script>
 </body>
 </html>

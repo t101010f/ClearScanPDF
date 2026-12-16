@@ -1,0 +1,273 @@
+// شاشة التوقيع والقلم: رسم، ممحاة، ألوان، شفافية، تواقيع محفوظة، تراجع وإعادة
+import { $, $$, h, push, back, toast, busy, menu, confirmDlg, pickFiles } from "../ui.js";
+import { Imaging } from "../imaging.js";
+import { listSignatures, saveSignature, deleteSignature } from "../store.js";
+import { openCrop } from "./capture.js";
+
+const COLORS = ["#000000", "#1a3fbf", "#d32f2f", "#2e7d32", "#ffffff", "#ff9800", "#9c27b0", "#ffeb3b"];
+
+export async function openAnnotate(page, onSave) {
+  busy(true);
+  const base = await Imaging.blobToCanvas(page.image);
+  busy(false);
+  const W = base.width, H = base.height;
+  const penLayer = Imaging.makeCanvas(W, H), pctx = penLayer.getContext("2d");
+  let strokes = [], placed = [];
+  const undo = [], redo = [];
+  let mode = "none", selected = -1, eyedrop = false;
+  const pen = { color: "#1a3fbf", size: Math.max(3, Math.round(W / 300)), opacity: 1 };
+  const sigImgs = new Map();
+
+  const el = h(`<section class="dark annot">
+    <header class="topbar"><button class="icon-btn" data-a="back" aria-label="رجوع">→</button><h1>توقيع وقلم</h1>
+      <button class="icon-btn" data-a="undo" aria-label="تراجع">↶</button><button class="icon-btn" data-a="redo" aria-label="إعادة">↷</button>
+      <button class="btn primary small" data-a="save">حفظ</button></header>
+    <div class="stage an-stage"><canvas class="an-canvas"></canvas>
+      <button class="an-del" data-a="delsig" hidden>🗑️ حذف التوقيع</button></div>
+    <div class="an-bar default-bar">
+      <div class="an-row"><span class="an-label">توقيع</span><div class="sig-thumbs"></div>
+        <button class="sq-btn" data-a="addsig" aria-label="إضافة توقيع">＋</button><button class="sq-btn" data-a="brush" aria-label="قلم">🖊️</button></div>
+      <p class="hint-text sig-hint">اضغط ＋ لإضافة توقيع، واضغط مطولاً على توقيع محفوظ لحذفه</p>
+    </div>
+    <div class="an-bar pen-bar" hidden>
+      <label class="slider-row">الحجم <input type="range" data-p="size" min="1" max="${Math.round(W / 40)}" value="${pen.size}"></label>
+      <div class="swatches">${COLORS.map((c) => `<button class="sw" data-c="${c}" style="background:${c}"></button>`).join("")}
+        <label class="sw custom" title="لون مخصص">🎨<input type="color" data-p="custom" value="${pen.color}"></label>
+        <button class="sw" data-a="eye" title="التقاط لون من الصورة">💧</button></div>
+      <label class="slider-row">الشفافية <input type="range" data-p="opacity" min="0.1" max="1" step="0.05" value="1"></label>
+      <div class="an-row"><button class="btn ghost" data-a="eraser">🧽 ممحاة</button><span class="spacer"></span><button class="btn primary" data-a="pendone">تم</button></div>
+    </div>
+  </section>`);
+  const cv = $(".an-canvas", el), ctx = cv.getContext("2d");
+  let view = { s: 1 };
+
+  function layout() {
+    const st = $(".an-stage", el), pad = 12;
+    const s = Math.min((st.clientWidth - pad * 2) / W, (st.clientHeight - pad * 2) / H);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    view = { s, dpr };
+    cv.style.width = W * s + "px"; cv.style.height = H * s + "px";
+    cv.width = Math.round(W * s * dpr); cv.height = Math.round(H * s * dpr);
+    draw();
+  }
+
+  function drawStroke(c, st) {
+    if (st.points.length < 1) return;
+    c.save();
+    c.globalCompositeOperation = st.type === "erase" ? "destination-out" : "source-over";
+    c.globalAlpha = st.type === "erase" ? 1 : st.opacity;
+    c.strokeStyle = st.color || "#000"; c.lineWidth = st.size; c.lineCap = "round"; c.lineJoin = "round";
+    c.beginPath(); c.moveTo(st.points[0].x, st.points[0].y);
+    if (st.points.length === 1) c.lineTo(st.points[0].x + 0.1, st.points[0].y);
+    for (let i = 1; i < st.points.length; i++) c.lineTo(st.points[i].x, st.points[i].y);
+    c.stroke(); c.restore();
+  }
+  function rebuildPen() { pctx.clearRect(0, 0, W, H); strokes.forEach((s) => drawStroke(pctx, s)); }
+
+  function draw() {
+    const { s, dpr } = view;
+    ctx.setTransform(s * dpr, 0, 0, s * dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.drawImage(base, 0, 0); ctx.drawImage(penLayer, 0, 0);
+    placed.forEach((p, i) => {
+      const img = sigImgs.get(p.sigId); if (img) ctx.drawImage(img, p.x, p.y, p.w, p.h);
+      if (i === selected) {
+        ctx.save(); ctx.setLineDash([12 / s, 8 / s]); ctx.lineWidth = 2 / s; ctx.strokeStyle = "#2196F3"; ctx.strokeRect(p.x, p.y, p.w, p.h); ctx.restore();
+        ctx.beginPath(); ctx.arc(p.x + p.w, p.y + p.h, 14 / s, 0, Math.PI * 2); ctx.fillStyle = "#2196F3"; ctx.fill();
+      }
+    });
+    const del = $(".an-del", el);
+    del.hidden = selected < 0;
+    if (selected >= 0) { const p = placed[selected]; del.style.top = Math.max(0, p.y * s - 44) + cv.offsetTop + "px"; del.style.left = p.x * s + cv.offsetLeft + "px"; }
+  }
+
+  const snapshot = () => ({ strokes: strokes.slice(), placed: placed.map((p) => ({ ...p })) });
+  function commit() { undo.push(snapshot()); if (undo.length > 60) undo.shift(); redo.length = 0; }
+  function restore(st) { strokes = st.strokes; placed = st.placed; selected = -1; rebuildPen(); draw(); }
+
+  const pt = (e) => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / view.s, y: (e.clientY - r.top) / view.s }; };
+
+  let act = null;
+  cv.addEventListener("pointerdown", (e) => {
+    const p = pt(e);
+    cv.setPointerCapture(e.pointerId);
+    if (eyedrop) {
+      const tmp = Imaging.makeCanvas(1, 1).getContext("2d"); tmp.drawImage(base, p.x, p.y, 1, 1, 0, 0, 1, 1);
+      const d = tmp.getImageData(0, 0, 1, 1).data;
+      pen.color = "#" + [d[0], d[1], d[2]].map((v) => v.toString(16).padStart(2, "0")).join("");
+      $('[data-p="custom"]', el).value = pen.color; eyedrop = false; markSwatch(); toast("تم التقاط اللون"); return;
+    }
+    if (mode === "pen" || mode === "eraser") {
+      commit();
+      const st = mode === "pen" ? { type: "pen", color: pen.color, size: pen.size, opacity: pen.opacity, points: [p] } : { type: "erase", size: pen.size * 3, points: [p] };
+      strokes = [...strokes, st]; act = { kind: "draw", st }; drawStroke(pctx, st); draw(); return;
+    }
+    // توقيع: تغيير الحجم أو التحريك أو التحديد
+    const s = view.s;
+    if (selected >= 0) {
+      const q = placed[selected];
+      if (Math.hypot(p.x - (q.x + q.w), p.y - (q.y + q.h)) < 30 / s) { commit(); act = { kind: "resize", q, ratio: q.h / q.w }; return; }
+    }
+    for (let i = placed.length - 1; i >= 0; i--) {
+      const q = placed[i];
+      if (p.x >= q.x && p.x <= q.x + q.w && p.y >= q.y && p.y <= q.y + q.h) { selected = i; commit(); act = { kind: "move", q, dx: p.x - q.x, dy: p.y - q.y }; draw(); return; }
+    }
+    selected = -1; draw();
+  });
+  cv.addEventListener("pointermove", (e) => {
+    if (!act) return;
+    const p = pt(e);
+    if (act.kind === "draw") {
+      const pts = act.st.points, last = pts[pts.length - 1];
+      pts.push(p);
+      pctx.save(); pctx.globalCompositeOperation = act.st.type === "erase" ? "destination-out" : "source-over"; pctx.globalAlpha = act.st.type === "erase" ? 1 : act.st.opacity;
+      pctx.strokeStyle = act.st.color || "#000"; pctx.lineWidth = act.st.size; pctx.lineCap = "round";
+      pctx.beginPath(); pctx.moveTo(last.x, last.y); pctx.lineTo(p.x, p.y); pctx.stroke(); pctx.restore();
+      if (act.st.opacity < 1) rebuildPen();
+      draw();
+    } else if (act.kind === "move") { act.q.x = p.x - act.dx; act.q.y = p.y - act.dy; draw(); }
+    else if (act.kind === "resize") { act.q.w = Math.max(30, p.x - act.q.x); act.q.h = act.q.w * act.ratio; draw(); }
+  });
+  const up = () => { act = null; };
+  cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+
+  /* ---------- التواقيع المحفوظة ---------- */
+  async function loadSigs() {
+    const list = await listSignatures();
+    const box = $(".sig-thumbs", el); box.innerHTML = "";
+    for (const s of list) {
+      if (!sigImgs.has(s.id)) sigImgs.set(s.id, await createImageBitmap(s.image));
+      const u = URL.createObjectURL(s.image);
+      const b = h(`<button class="sig-thumb" data-sig="${s.id}"><img src="${u}" alt="توقيع"></button>`);
+      let t = null, long = false;
+      b.addEventListener("pointerdown", () => { long = false; t = setTimeout(async () => {
+        long = true;
+        if (await confirmDlg("حذف التوقيع", "حذف هذا التوقيع المحفوظ؟")) { await deleteSignature(s.id); loadSigs(); }
+      }, 550); });
+      b.addEventListener("pointerup", () => clearTimeout(t)); b.addEventListener("pointerleave", () => clearTimeout(t));
+      b.addEventListener("click", () => { if (!long) place(s); });
+      box.appendChild(b);
+    }
+    $(".sig-hint", el).hidden = list.length > 0 && false;
+  }
+  function place(s) {
+    commit();
+    const w = W * 0.35, hh = w * (s.h / s.w);
+    placed = [...placed, { sigId: s.id, x: (W - w) / 2, y: (H - hh) / 2, w, h: hh }];
+    selected = placed.length - 1; draw();
+    toast("اسحب التوقيع لمكانه، واسحب الدائرة لتغيير الحجم");
+  }
+
+  async function addSignature() {
+    menu([
+      { icon: "✍️", label: "ارسم التوقيع", action: () => drawSignature(async (c) => { const s = await saveSignature(c); await loadSigs(); place(s); }) },
+      { icon: "🖼️", label: "امسح توقيعك ضوئيًا (من المعرض)", action: () => scanSignature(false) },
+      { icon: "📷", label: "امسح توقيعك ضوئيًا (بالكاميرا)", action: () => scanSignature(true) },
+    ], "إضافة توقيع");
+  }
+  async function scanSignature(camera) {
+    const files = await pickFiles({ accept: "image/*", capture: camera ? "environment" : null });
+    if (!files.length) return;
+    busy(true); const canvas = await Imaging.loadFile(files[0]); busy(false);
+    const item = { canvas, quad: Imaging.detectQuad(canvas) || Imaging.defaultQuad(canvas, 0.2) };
+    openCrop(item, {
+      title: "امسح توقيعك ضوئيًا", hint: "حدد التوقيع فقط ثم اضغط ✓",
+      onConfirm: async () => {
+        back();
+        busy(true);
+        const sig = Imaging.extractSignature(Imaging.scaleToMax(Imaging.warp(item.canvas, item.quad), 1400));
+        const s = await saveSignature(sig); busy(false);
+        await loadSigs(); place(s);
+      },
+    });
+  }
+
+  function markSwatch() { $$(".sw[data-c]", el).forEach((b) => b.classList.toggle("on", b.dataset.c.toLowerCase() === pen.color.toLowerCase() && mode === "pen")); $('[data-a="eraser"]', el).classList.toggle("on", mode === "eraser"); }
+  function setMode(m) {
+    mode = m; selected = -1;
+    $(".pen-bar", el).hidden = m === "none"; $(".default-bar", el).hidden = m !== "none";
+    markSwatch(); draw();
+  }
+
+  el.addEventListener("click", async (e) => {
+    const c = e.target.closest("[data-c]")?.dataset.c; if (c) { pen.color = c; mode = "pen"; markSwatch(); return; }
+    const a = e.target.closest("[data-a]")?.dataset.a;
+    if (a === "back") back();
+    else if (a === "undo" && undo.length) { redo.push(snapshot()); restore(undo.pop()); }
+    else if (a === "redo" && redo.length) { undo.push(snapshot()); restore(redo.pop()); }
+    else if (a === "addsig") addSignature();
+    else if (a === "brush") setMode("pen");
+    else if (a === "eraser") setMode(mode === "eraser" ? "pen" : "eraser");
+    else if (a === "pendone") setMode("none");
+    else if (a === "eye") { eyedrop = true; toast("اضغط على الصورة لالتقاط اللون"); }
+    else if (a === "delsig" && selected >= 0) { commit(); placed = placed.filter((_, i) => i !== selected); selected = -1; draw(); }
+    else if (a === "save") {
+      busy(true, "جارٍ الحفظ…");
+      const out = Imaging.makeCanvas(W, H), o = out.getContext("2d");
+      o.drawImage(base, 0, 0); o.drawImage(penLayer, 0, 0);
+      placed.forEach((p) => { const img = sigImgs.get(p.sigId); if (img) o.drawImage(img, p.x, p.y, p.w, p.h); });
+      dirtyGuard = false;
+      await onSave(out);
+      busy(false); back();
+    }
+  });
+  el.addEventListener("input", (e) => {
+    const k = e.target.dataset.p;
+    if (k === "size") pen.size = +e.target.value;
+    if (k === "opacity") pen.opacity = +e.target.value;
+    if (k === "custom") { pen.color = e.target.value; mode = "pen"; markSwatch(); }
+  });
+
+  let dirtyGuard = true;
+  const onResize = () => layout();
+  window.addEventListener("resize", onResize);
+  push({
+    el, onShow: () => { requestAnimationFrame(layout); loadSigs(); },
+    onBack: () => {
+      if (!dirtyGuard || !undo.length) return true;
+      confirmDlg("تجاهل التعديلات؟", "لن تُحفظ التواقيع والرسوم.", "تجاهل").then((ok) => { if (ok) { dirtyGuard = false; back(); } });
+      return false;
+    },
+    onClose: () => window.removeEventListener("resize", onResize),
+  });
+}
+
+/** لوحة رسم التوقيع */
+function drawSignature(onDone) {
+  const el = h(`<section>
+    <header class="topbar"><button class="icon-btn" data-a="back" aria-label="رجوع">→</button><h1>ارسم التوقيع</h1>
+      <button class="btn ghost small" data-a="clear">مسح</button><button class="btn primary small" data-a="save">حفظ</button></header>
+    <div class="stage sigpad-stage"><canvas class="sigpad"></canvas><span class="sigpad-hint">وقّع هنا</span></div>
+    <p class="hint-text pad">سيُحفظ التوقيع لاستخدامه لاحقاً في مستندات أخرى</p>
+  </section>`);
+  const cv = $(".sigpad", el), ctx = cv.getContext("2d");
+  let drawing = false, any = false, last = null;
+  function layout() {
+    const st = $(".sigpad-stage", el);
+    const dpr = window.devicePixelRatio || 1;
+    cv.style.width = st.clientWidth - 24 + "px"; cv.style.height = Math.min(st.clientHeight - 24, (st.clientWidth - 24) * 0.6) + "px";
+    cv.width = (st.clientWidth - 24) * dpr; cv.height = parseFloat(cv.style.height) * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = "#111"; ctx.lineWidth = 3.2;
+  }
+  const pt = (e) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  cv.addEventListener("pointerdown", (e) => { drawing = true; any = true; last = pt(e); cv.setPointerCapture(e.pointerId); $(".sigpad-hint", el).hidden = true; ctx.beginPath(); ctx.arc(last.x, last.y, 1.4, 0, 7); ctx.fillStyle = "#111"; ctx.fill(); });
+  cv.addEventListener("pointermove", (e) => { if (!drawing) return; const p = pt(e); ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke(); last = p; });
+  cv.addEventListener("pointerup", () => (drawing = false));
+  el.addEventListener("click", (e) => {
+    const a = e.target.closest("[data-a]")?.dataset.a;
+    if (a === "back") back();
+    else if (a === "clear") { ctx.clearRect(0, 0, cv.width, cv.height); any = false; $(".sigpad-hint", el).hidden = false; }
+    else if (a === "save") {
+      if (!any) { toast("ارسم توقيعك أولاً"); return; }
+      // قص الفراغات حول التوقيع
+      const d = ctx.getImageData(0, 0, cv.width, cv.height).data;
+      let minX = cv.width, minY = cv.height, maxX = 0, maxY = 0;
+      for (let y = 0; y < cv.height; y++) for (let x = 0; x < cv.width; x++) if (d[(y * cv.width + x) * 4 + 3] > 10) { if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; }
+      const pad = 10; minX = Math.max(0, minX - pad); minY = Math.max(0, minY - pad); maxX = Math.min(cv.width - 1, maxX + pad); maxY = Math.min(cv.height - 1, maxY + pad);
+      const out = Imaging.makeCanvas(maxX - minX + 1, maxY - minY + 1);
+      out.getContext("2d").drawImage(cv, minX, minY, out.width, out.height, 0, 0, out.width, out.height);
+      back(); onDone(out);
+    }
+  });
+  push({ el, onShow: () => requestAnimationFrame(layout) });
+}
