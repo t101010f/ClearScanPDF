@@ -22,7 +22,7 @@ export async function openViewer(docId, startIndex = 0) {
     <header class="topbar">
       <button class="icon-btn" data-a="back" aria-label="رجوع">→</button>
       <h1 class="v-title"></h1>
-      <button class="icon-btn" data-a="edit" aria-label="قص وتعديل الصفحة">✂️</button>
+      <button class="icon-btn" data-a="edit" aria-label="قص وتعديل الصفحة" title="قص وتعديل الصفحة"><svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true"><path d="M17 15h2V7c0-1.1-.9-2-2-2H9v2h8v8zM7 17V1H5v4H1v2h4v10c0 1.1.9 2 2 2h10v4h2v-4h4v-2H7z"/></svg></button>
       <button class="icon-btn" data-a="sign" aria-label="إضافة توقيع">✍️</button>
       <button class="icon-btn" data-a="opts" aria-label="خيارات">⋮</button>
     </header>
