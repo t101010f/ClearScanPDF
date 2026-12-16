@@ -116,8 +116,8 @@ export function zoomable(stage, target, opts = {}) {
   let pct = null;
   if (opts.controls !== false) {
     const ctl = document.createElement("div");
-    ctl.className = "zoom-ctl";
-    ctl.innerHTML = `<button data-z="out" aria-label="تصغير">−</button><span class="zpct">100%</span><button data-z="in" aria-label="تكبير">+</button><button data-z="fit" aria-label="ملاءمة الشاشة">⤢</button>`;
+    ctl.className = "zoom-ctl" + (opts.host ? " in-bar" : "");
+    ctl.innerHTML = `<button data-z="out" aria-label="تصغير">−</button><button data-z="fit" class="zpct" aria-label="ملاءمة الشاشة" title="ملاءمة الشاشة">100%</button><button data-z="in" aria-label="تكبير">+</button>`;
     pct = ctl.querySelector(".zpct");
     ctl.addEventListener("pointerdown", (e) => e.stopPropagation(), true);
     ctl.addEventListener("click", (e) => {
@@ -128,7 +128,7 @@ export function zoomable(stage, target, opts = {}) {
       else if (z === "out") zoomAt(s / 1.4, c.x, c.y, true);
       else if (z === "fit") { s = 1; apply(true); }
     });
-    stage.appendChild(ctl);
+    (opts.host || stage).appendChild(ctl);
   }
 
   const api = {

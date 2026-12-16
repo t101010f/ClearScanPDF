@@ -203,7 +203,7 @@ function rotateQuad(quad, w, h, dir) {
 /** شاشة ضبط الحدود. تُستخدم أيضاً لقص التوقيع. opts: {title, hint, onConfirm, onCancel} */
 export function openCrop(item, opts) {
   const el = h(`<section class="dark">
-    <header class="topbar"><button class="icon-btn" data-a="back" aria-label="رجوع">→</button><h1>${esc(opts.title || "ضبط الحدود")}</h1><span class="spacer"></span></header>
+    <header class="topbar"><button class="icon-btn" data-a="back" aria-label="رجوع">→</button><h1>${esc(opts.title || "ضبط الحدود")}</h1><div class="zhost"></div></header>
     <div class="stage crop-stage"><canvas class="crop-canvas"></canvas><canvas class="loupe" width="150" height="150" hidden></canvas></div>
     ${opts.hint ? `<p class="hint">${esc(opts.hint)}</p>` : ""}
     <footer class="crop-bar">
@@ -315,7 +315,7 @@ export function openCrop(item, opts) {
   });
   const end = () => { if (drag < 0) return; drag = -1; loupe.hidden = true; draw(); };
   cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
-  const zoom = zoomable($(".crop-stage", el), cv, { panOne: (e) => hit(e) < 0, onGestureStart: end, dbl: true });
+  const zoom = zoomable($(".crop-stage", el), cv, { panOne: (e) => hit(e) < 0, onGestureStart: end, dbl: true, host: $(".zhost", el) });
   const onResize = () => layout();
   window.addEventListener("resize", onResize);
 
@@ -350,26 +350,43 @@ function openFilter(item, opts) {
   // الشاشة الحالية (المؤقتة) تُستبدل بشاشة الفلتر
   const el = h(`<section class="dark">
     <header class="topbar"><button class="icon-btn" data-a="back" aria-label="رجوع">→</button><h1>الفلتر</h1>
-      <button class="pill" data-a="color"></button></header>
+      <div class="zhost"></div><button class="btn primary small" data-a="ok">✓ تأكيد</button></header>
     <div class="stage"><img class="preview" alt="معاينة"><div class="busy-local" hidden><div class="spinner"></div></div></div>
-    <div class="toolrow">
-      <button class="tool" data-a="crop"><span>✂️</span>قص</button>
-      <button class="tool" data-a="rotl"><span>↺</span>تدوير لليسار</button>
-      <button class="tool" data-a="rotr"><span>↻</span>تدوير لليمين</button>
-      <button class="tool" data-a="reset"><span>🧽</span>مسح التعديلات</button>
-      <button class="tool" data-a="adjust"><span>☀️</span>السطوع والتباين</button>
+    <div class="panel">
+      <div class="panel-main">
+        <div class="chips">${MODES.map(([k, l]) => `<button class="chip" data-mode="${k}">${l}</button>`).join("")}</div>
+        <div class="toolrow compact">
+          <button class="tool" data-a="color"><span class="color-ic">🎨</span><b class="color-lb">ملوّن</b></button>
+          <button class="tool" data-a="crop"><span>✂️</span>قص</button>
+          <button class="tool" data-a="rotl"><span>↺</span>تدوير لليسار</button>
+          <button class="tool" data-a="rotr"><span>↻</span>تدوير لليمين</button>
+          <button class="tool" data-a="adjust"><span>☀️</span>السطوع والتباين</button>
+          <button class="tool" data-a="reset"><span>🧽</span>مسح التعديلات</button>
+        </div>
+      </div>
+      <div class="panel-adjust" hidden>
+        <label class="slider-row">☀️ السطوع <input type="range" min="-100" max="100" step="1" data-k="brightness"><output></output></label>
+        <label class="slider-row">◐ التباين <input type="range" min="0.5" max="2" step="0.01" data-k="contrast"><output></output></label>
+        <div class="row-btns"><button class="btn ghost small" data-a="adjreset">إعادة ضبط</button><button class="btn primary small" data-a="adjdone">تم</button></div>
+      </div>
     </div>
-    <div class="chips">${MODES.map(([k, l]) => `<button class="chip" data-mode="${k}">${l}</button>`).join("")}</div>
-    <footer class="bottombar"><button class="btn primary big wide" data-a="ok">✓ تأكيد</button></footer>
   </section>`);
   let warped = Imaging.scaleToMax(Imaging.warp(item.canvas, item.quad), 2000);
   let url = null, seq = 0;
-  const zoom = zoomable($(".stage", el), $(".preview", el));
+  const zoom = zoomable($(".stage", el), $(".preview", el), { host: $(".zhost", el) });
+  // السطوع والتباين داخل اللوحة السفلية: الصورة تبقى ظاهرة وتتحدث مباشرة
+  function syncAdjust() {
+    $('[data-k="brightness"]', el).value = item.brightness; $('[data-k="contrast"]', el).value = item.contrast;
+    const o = $$(".panel-adjust output", el); o[0].textContent = Math.round(item.brightness); o[1].textContent = Math.round(item.contrast * 100) + "%";
+  }
+  function showAdjust(on) { $(".panel-main", el).hidden = on; $(".panel-adjust", el).hidden = !on; if (on) syncAdjust(); }
+  $$(".panel-adjust input", el).forEach((i) => (i.oninput = () => { item[i.dataset.k] = parseFloat(i.value); syncAdjust(); render(); }));
   async function render() {
     const my = ++seq;
     $(".busy-local", el).hidden = false;
     $$(".chip", el).forEach((c) => c.classList.toggle("on", c.dataset.mode === item.mode));
-    $('[data-a="color"]', el).textContent = item.colored ? "🎨 ملوّن" : "⚫ رمادي";
+    $(".color-ic", el).textContent = item.colored ? "🎨" : "⚫";
+    $(".color-lb", el).textContent = item.colored ? "ملوّن" : "رمادي";
     await tick(20);
     if (my !== seq) return;
     const out = Imaging.rotate(Imaging.applyFilter(warped, item.mode, item.colored, item.brightness, item.contrast), item.rot);
@@ -388,27 +405,16 @@ function openFilter(item, opts) {
     else if (a === "color") { item.colored = !item.colored; render(); }
     else if (a === "rotl") { item.rot = (item.rot + 3) % 4; zoom.reset(); render(); }
     else if (a === "rotr") { item.rot = (item.rot + 1) % 4; zoom.reset(); render(); }
-    else if (a === "reset") { item.mode = "ORIGINAL"; item.colored = true; item.brightness = 0; item.contrast = 1; render(); }
-    else if (a === "adjust") adjustDialog(item, render);
+    else if (a === "reset") { item.mode = "ORIGINAL"; item.colored = true; item.brightness = 0; item.contrast = 1; item.rot = 0; render(); }
+    else if (a === "adjust") showAdjust(true);
+    else if (a === "adjdone") showAdjust(false);
+    else if (a === "adjreset") { item.brightness = 0; item.contrast = 1; syncAdjust(); render(); }
     else if (a === "crop") {
       openCrop(item, { onConfirm: () => { warped = Imaging.scaleToMax(Imaging.warp(item.canvas, item.quad), 2000); zoom.reset(); back(); } });
     }
     else if (a === "ok") opts.onConfirm();
   });
   replace({ el, capture: true, unsaved: () => true, onShow: render });
-}
-
-function adjustDialog(item, render) {
-  const b0 = item.brightness, c0 = item.contrast;
-  dialog({
-    title: "السطوع والتباين",
-    body: `<label class="slider-row">السطوع <output>${Math.round(item.brightness)}</output><input type="range" min="-100" max="100" step="1" value="${item.brightness}" data-k="brightness"></label>
-           <label class="slider-row">التباين <output>${Math.round(item.contrast * 100)}%</output><input type="range" min="0.5" max="2" step="0.01" value="${item.contrast}" data-k="contrast"></label>`,
-    buttons: [{ label: "إعادة ضبط", action: (b) => { item.brightness = 0; item.contrast = 1; $$("input", b).forEach((i) => (i.value = i.dataset.k === "brightness" ? 0 : 1)); upd(b); render(); return false; } }, { label: "تم", value: true, primary: true }],
-    onMount: (b) => $$("input", b).forEach((i) => (i.oninput = () => { item[i.dataset.k] = parseFloat(i.value); upd(b); render(); })),
-  });
-  function upd(b) { const o = $$("output", b); o[0].textContent = Math.round(item.brightness); o[1].textContent = Math.round(item.contrast * 100) + "%"; }
-  void b0; void c0;
 }
 
 /* ---------- مراجعة الصفحات ---------- */

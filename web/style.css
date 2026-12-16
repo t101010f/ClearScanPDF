@@ -301,3 +301,36 @@ input, textarea { font: inherit; }
 .crop-bar button:active { background: #fff2; }
 .crop-bar .crop-ok svg { width: 38px; height: 38px; }
 .screen.dark .topbar { background: #242424; }
+
+/* ---------- لوحة الأدوات السفلية: مكان ثابت للأدوات لا يغطي المحتوى ---------- */
+.panel { flex-shrink: 0; background: var(--toolbar, #1c1c1c); border-top: 1px solid var(--line); padding: 8px 8px calc(8px + var(--safe-b)); }
+.panel .chips { padding: 0 4px 6px; justify-content: flex-start; scrollbar-width: none; }
+.panel .chips::-webkit-scrollbar { display: none; }
+.panel .chip { padding: 7px 15px; font-size: 14px; }
+.chip-sep { flex: 0 0 1px; background: var(--line); margin: 4px 2px; }
+.toolrow.compact { padding: 2px 0 0; }
+.toolrow.compact .tool { min-width: 62px; font-size: 11.5px; padding: 4px 2px; }
+.toolrow.compact .tool span { font-size: 20px; }
+.panel-adjust { padding: 0 8px; }
+.panel-adjust .slider-row { margin: 8px 0; flex-wrap: nowrap; }
+.panel-adjust output { min-width: 44px; text-align: center; color: var(--muted); font-size: 13px; }
+.panel-adjust .row-btns { justify-content: flex-end; }
+.panel-adjust .row-btns .btn { flex: 0 0 auto; min-width: 90px; }
+
+/* أزرار التكبير داخل الهيدر */
+.zhost { display: flex; align-items: center; flex-shrink: 0; }
+.zoom-ctl.in-bar { position: static; background: var(--surface2); backdrop-filter: none; padding: 2px; margin-inline: 4px; }
+.zoom-ctl.in-bar button { width: 32px; height: 32px; font-size: 18px; }
+.zoom-ctl.in-bar .zpct { width: auto; min-width: 46px; font-size: 12px; border-radius: 99px; }
+.topbar .btn.small { flex-shrink: 0; }
+@media (max-width: 360px) { .zoom-ctl.in-bar .zpct { min-width: 38px; } .topbar h1 { font-size: 16px; } }
+
+/* شاشة التوقيع: كل الأشرطة في الأسفل */
+.item-bar .hint-text { margin: 0 4px 6px; text-align: center; }
+.an-tools .danger-text span { color: var(--danger); }
+
+.panel .chips { justify-content: center; }
+.tool b { font-weight: inherit; }
+@media (max-width: 440px) { .annot .topbar h1 { display: none; } .annot .topbar .zhost { margin-inline-end: auto; } }
+.toolrow.compact { justify-content: stretch; gap: 2px; overflow: visible; }
+.toolrow.compact .tool { flex: 1 1 0; min-width: 0; line-height: 1.3; text-align: center; }

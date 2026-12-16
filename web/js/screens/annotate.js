@@ -21,15 +21,20 @@ export async function openAnnotate(page, onSave) {
   const bitmaps = new Map();
 
   const el = h(`<section class="dark annot">
-    <header class="topbar"><button class="icon-btn" data-a="back" aria-label="رجوع">→</button><h1>توقيع وإضافات</h1>
+    <header class="topbar"><button class="icon-btn" data-a="back" aria-label="رجوع">→</button><h1>توقيع وإضافات</h1><div class="zhost"></div>
       <button class="icon-btn" data-a="undo" aria-label="تراجع">↶</button><button class="icon-btn" data-a="redo" aria-label="إعادة">↷</button>
       <button class="btn primary small" data-a="save">حفظ</button></header>
     <div class="stage an-stage"><canvas class="an-canvas"></canvas>
-      <div class="an-actions" hidden>
-        <button data-a="edititem" class="an-edit">✏️ تعديل</button>
-        <button data-a="dupitem">⧉ نسخ</button>
-        <button data-a="delsig" class="an-del">🗑️ حذف</button>
-      </div></div>
+</div>
+    <div class="an-bar item-bar" hidden>
+      <p class="hint-text">اسحب العنصر لمكانه، والدائرة الزرقاء لتغيير حجمه</p>
+      <div class="an-tools">
+        <button data-a="edititem" class="an-edit"><span>✏️</span>تعديل النص</button>
+        <button data-a="dupitem"><span>⧉</span>نسخ</button>
+        <button data-a="delsig" class="danger-text"><span>🗑️</span>حذف</button>
+        <button data-a="deselect"><span>✓</span>تم</button>
+      </div>
+    </div>
     <div class="an-bar default-bar">
       <div class="an-tools">
         <button data-a="addsig"><span>✍️</span>توقيع</button>
@@ -88,17 +93,11 @@ export async function openAnnotate(page, onSave) {
         ctx.beginPath(); ctx.arc(p.x + p.w, p.y + p.h, 14 / s, 0, Math.PI * 2); ctx.fillStyle = "#2196F3"; ctx.fill();
       }
     });
-    const acts = $(".an-actions", el);
-    acts.hidden = selected < 0;
-    if (selected >= 0) {
-      const p = placed[selected], r = cv.getBoundingClientRect(), sr = $(".an-stage", el).getBoundingClientRect(), k = r.width / W;
-      $(".an-edit", acts).hidden = p.kind !== "text";
-      const aw = acts.offsetWidth || 220;
-      let top = r.top - sr.top + p.y * k - 48;
-      if (top < 4) top = r.top - sr.top + (p.y + p.h) * k + 8;
-      acts.style.top = Math.min(sr.height - 44, Math.max(4, top)) + "px";
-      acts.style.left = Math.min(sr.width - aw - 4, Math.max(4, r.left - sr.left + p.x * k)) + "px";
-    }
+    // أدوات العنصر المحدد في اللوحة السفلية (لا شيء يغطي الصفحة)
+    const itemMode = selected >= 0 && mode === "none";
+    $(".item-bar", el).hidden = !itemMode;
+    $(".default-bar", el).hidden = itemMode || mode !== "none";
+    if (itemMode) $(".an-edit", el).hidden = placed[selected].kind !== "text";
   }
 
   const snapshot = () => ({ strokes: strokes.slice(), placed: placed.map((p) => ({ ...p })) });
@@ -325,7 +324,7 @@ export async function openAnnotate(page, onSave) {
   function markSwatch() { $$(".sw[data-c]", el).forEach((b) => b.classList.toggle("on", b.dataset.c.toLowerCase() === pen.color.toLowerCase() && mode === "pen")); $('[data-a="eraser"]', el).classList.toggle("on", mode === "eraser"); }
   function setMode(m) {
     mode = m; selected = -1;
-    $(".pen-bar", el).hidden = m === "none"; $(".default-bar", el).hidden = m !== "none";
+    $(".pen-bar", el).hidden = m === "none";
     markSwatch(); draw();
   }
 
@@ -340,6 +339,7 @@ export async function openAnnotate(page, onSave) {
     else if (a === "addicon") addIcon();
     else if (a === "addimage") addImage();
     else if (a === "edititem" && selected >= 0 && placed[selected].kind === "text") editText(selected);
+    else if (a === "deselect") { selected = -1; draw(); }
     else if (a === "dupitem" && selected >= 0) {
       commit(); const q = placed[selected];
       placed = [...placed, { ...q, x: Math.min(W - q.w, q.x + W * 0.04), y: Math.min(H - q.h, q.y + W * 0.04) }];
@@ -369,10 +369,12 @@ export async function openAnnotate(page, onSave) {
 
   let dirtyGuard = true;
   const zoom = zoomable($(".an-stage", el), cv, {
-    panOne: (e) => mode === "none" && hitSig(e) < 0, dbl: false,
+    panOne: (e) => mode === "none" && hitSig(e) < 0, dbl: false, host: $(".zhost", el),
     onGestureStart: cancelAct, onChange: () => requestAnimationFrame(draw),
   });
   const onResize = () => { zoom.reset(); layout(); };
+  // عند تبدّل الأشرطة السفلية يتغير ارتفاع منطقة الصفحة: نعيد ضبط القياس
+  new ResizeObserver(() => requestAnimationFrame(layout)).observe($(".an-stage", el));
   window.addEventListener("resize", onResize);
   push({
     el, unsaved: () => dirtyGuard && undo.length > 0, onShow: () => { requestAnimationFrame(layout); loadSigs(); },
