@@ -57,11 +57,13 @@ export async function openViewer(docId, startIndex = 0) {
     if (!pages.length) track.appendChild(h(`<p class="empty-note">لا توجد صفحات في هذا المستند</p>`));
     pages.forEach((p, i) => {
       const u = URL.createObjectURL(p.image); urls.push(u);
-      const pg = h(`<div class="pg" data-i="${i}"><img src="${u}" alt="صفحة ${i + 1}" draggable="false"></div>`);
+      // كل صفحة تُعرض كورقة PDF بمقاسها واتجاهها، والصورة داخلها كما ستخرج في الملف
+      const pg = h(`<div class="pg" data-i="${i}"><div class="paper"><img src="${u}" alt="صفحة ${i + 1}" draggable="false"></div></div>`);
       track.appendChild(pg);
-      zooms.push(zoomable(pg, $("img", pg), { controls: false, isCurrent: () => i === idx, onChange: (z) => { if (i === idx) zoomLabel(z); } }));
+      zooms.push(zoomable(pg, $(".paper", pg), { controls: false, isCurrent: () => i === idx, onChange: (z) => { if (i === idx) zoomLabel(z); } }));
     });
     idx = keepIdx ? Math.min(idx, Math.max(0, pages.length - 1)) : 0;
+    requestAnimationFrame(sizePapers);
     go(idx, false);
   }
   function zoomLabel(z) { $(".v-zoom", el).textContent = Math.round(z * 100) + "%"; }
@@ -115,7 +117,26 @@ export async function openViewer(docId, startIndex = 0) {
     if (e.key === "ArrowLeft") go(idx + 1); else if (e.key === "ArrowRight") go(idx - 1);
   };
   addEventListener("keydown", onKey);
-  addEventListener("resize", () => go(idx, false));
+  /** مقاس الورقة لكل صفحة حسب إعداد صفحة PDF للمستند (أو الإعداد العام) */
+  function paperSize(p) {
+    const st = settings(), key = doc.pdfPageSize || st.pdfPageSize || "A4", ori = doc.pdfOrientation || st.pdfOrientation || "AUTO";
+    if (key === "FIT_CONTENT") return [p.w, p.h];
+    let [, pw, ph] = OPTIONS.pdfPageSize[key];
+    if (ori === "LANDSCAPE" || (ori === "AUTO" && p.w > p.h)) [pw, ph] = [ph, pw];
+    return [pw, ph];
+  }
+  function sizePapers() {
+    const fit = { FIT: "contain", FILL: "cover", STRETCH: "fill" }[settings().pdfContentMode] || "contain";
+    Array.from(track.querySelectorAll(".pg")).forEach((pg, i) => {
+      const p = pages[i]; if (!p) return;
+      const [pw, ph] = paperSize(p), aw = pg.clientWidth - 24, ah = pg.clientHeight - 24;
+      if (aw <= 0 || ah <= 0) return;
+      const k = Math.min(aw / pw, ah / ph), paper = $(".paper", pg);
+      paper.style.width = pw * k + "px"; paper.style.height = ph * k + "px";
+      $("img", paper).style.objectFit = fit;
+    });
+  }
+  addEventListener("resize", () => { sizePapers(); go(idx, false); });
 
   const page = () => pages[idx];
 
@@ -238,7 +259,7 @@ export async function openViewer(docId, startIndex = 0) {
       },
     });
     if (thumb) URL.revokeObjectURL(thumb);
-    if (r) { doc.pdfPageSize = size; doc.pdfQuality = q; doc.pdfOrientation = ori; doc.renderPdf = true; await touch(doc); toast("تم حفظ إعداد الصفحة"); }
+    if (r) { doc.pdfPageSize = size; doc.pdfQuality = q; doc.pdfOrientation = ori; doc.renderPdf = true; await touch(doc); toast("تم حفظ إعداد الصفحة"); sizePapers(); zooms.forEach((z) => z.reset()); }
   }
 
   async function note() {
