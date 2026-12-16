@@ -148,7 +148,7 @@ export function createTextBar(container, hooks, opts = {}) {
     let html = "";
     if (open === "font") html = `<div class="tb-title">نوع الخط</div><div class="tb-fonts">${FONTS.map(([f, l]) =>
       `<button class="${st.font === f ? "on" : ""}" data-font="${esc(f)}" style="font-family:'${f}',Cairo"><span>${esc(l)}</span><small>${esc(f)}</small></button>`).join("")}</div>`;
-    const isText = kind === "text", isPen = kind === "pen";
+    const isText = kind === "text" || kind === "icon", isPen = kind === "pen";
     const maxSize = isText ? 144 : isPen ? 60 : 400, sizes = isText ? SIZES : isPen ? [1, 2, 3, 5, 8, 12, 20] : [40, 60, 80, 100, 140, 200];
     if (open === "size") html = `<div class="tb-title">${isText ? "حجم الخط" : isPen ? "سُمك القلم" : "الحجم"}</div>
       <div class="tb-line"><button class="tb-step" data-step="-2">−</button><input type="range" min="${isPen ? 1 : 6}" max="${maxSize}" step="1" value="${Math.round(st.size)}" data-tp="size"><button class="tb-step" data-step="2">+</button><output>${Math.round(st.size)}</output></div>

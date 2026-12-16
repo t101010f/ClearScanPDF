@@ -133,10 +133,10 @@ export async function openAnnotate(page, onSave) {
     $(".item-bar", el).hidden = !itemMode;
     $(".default-bar", el).hidden = itemMode || mode !== "none" || !!cropEdit;
     if (itemMode) $(".an-edit", el).hidden = placed[selected].kind !== "text";
-    if (itemMode && placed[selected].style) tbar.show(placed[selected].style, placed[selected].kind === "text" ? "text" : placed[selected].kind === "image" ? "image" : "sig"); else tbar.hide();
+    if (itemMode && placed[selected].style) tbar.show(placed[selected].style, placed[selected].kind === "text" ? (placed[selected].style.icon ? "icon" : "text") : placed[selected].kind === "image" ? "image" : "sig"); else tbar.hide();
   }
 
-  const snapshot = () => ({ strokes: strokes.slice(), placed: placed.map((p) => ({ ...p, style: p.style ? { ...p.style } : undefined, crop: p.crop ? { ...p.crop } : undefined })) });
+  const snapshot = () => ({ strokes: strokes.slice(), placed: placed.map((p) => ({ ...p, style: p.style ? { ...p.style } : undefined, crop: p.crop ? { ...p.crop } : undefined, cropN: p.cropN ? { ...p.cropN } : undefined })) });
   function commit() { undo.push(snapshot()); if (undo.length > 60) undo.shift(); redo.length = 0; }
   function restore(st) { cropEdit = null; strokes = st.strokes; placed = st.placed; selected = -1; rebuildPen(); draw(); }
 
@@ -196,12 +196,17 @@ export async function openAnnotate(page, onSave) {
   const rotAbout = (c, r, x, y) => ({ x: c.x + (x - c.x) * Math.cos(r) - (y - c.y) * Math.sin(r), y: c.y + (x - c.x) * Math.sin(r) + (y - c.y) * Math.cos(r) });
   function startCrop() {
     if (selected < 0) return;
-    const it = placed[selected], src = bitmaps.get(it.src), bmp = bitmaps.get(it.key);
+    const it = placed[selected], bmp = bitmaps.get(it.key);
+    const isText = it.kind === "text";
+    const src = isText ? bitmaps.get(it.fullKey || it.key) : bitmaps.get(it.src);
     if (!src || !bmp) return;
-    const crop0 = it.crop || { x: 0, y: 0, w: src.width, h: src.height };
+    const n = it.cropN;
+    const crop0 = isText ? (n ? { x: n.x * src.width, y: n.y * src.height, w: n.w * src.width, h: n.h * src.height } : { x: 0, y: 0, w: src.width, h: src.height })
+      : it.crop || { x: 0, y: 0, w: src.width, h: src.height };
     const padX = (bmp.width - crop0.w) / 2, padY = (bmp.height - crop0.h) / 2;   // سماكة التوقيع تضيف هامشاً
     const kx = it.w / bmp.width, ky = it.h / bmp.height;
-    cropEdit = { it, src, kx, ky, c: center(it), rot: it.rot || 0,
+    if (isText && !it.fullKey) it.fullKey = it.key;
+    cropEdit = { it, src, isText, kx, ky, c: center(it), rot: it.rot || 0,
       fx: it.x + padX * kx - crop0.x * kx, fy: it.y + padY * ky - crop0.y * ky, rect: { ...crop0 } };
     draw();
   }
@@ -262,14 +267,27 @@ export async function openAnnotate(page, onSave) {
     commit();
     const it = placed[selected] || ce.it;            // بعد commit العنصر نفسه ما زال في المصفوفة
     const target = placed.find((q) => q === ce.it) || it;
-    target.crop = { ...ce.rect };
-    const bmp = renderGraphic(ce.src, target.style, target.crop);
+    let bmp;
+    if (ce.isText) {
+      const s = ce.src, r = ce.rect;
+      target.cropN = { x: r.x / s.width, y: r.y / s.height, w: r.w / s.width, h: r.h / s.height };
+      bmp = cropByFraction(s, target.cropN);
+    } else {
+      target.crop = { ...ce.rect };
+      bmp = renderGraphic(ce.src, target.style, target.crop);
+    }
     const key = uid(); bitmaps.set(key, bmp);
     const R = { x: ce.fx + ce.rect.x * ce.kx, y: ce.fy + ce.rect.y * ce.ky, w: ce.rect.w * ce.kx, h: ce.rect.h * ce.ky };
     const cp = rotAbout(ce.c, ce.rot, R.x + R.w / 2, R.y + R.h / 2);   // المركز الجديد على الصفحة
     target.key = key; target.w = bmp.width * ce.kx; target.h = bmp.height * ce.ky;
     target.x = cp.x - target.w / 2; target.y = cp.y - target.h / 2;
     syncSize(target); draw();
+  }
+  function cropByFraction(src, n) {
+    const x = Math.round(n.x * src.width), y = Math.round(n.y * src.height);
+    const w = Math.max(1, Math.round(n.w * src.width)), h = Math.max(1, Math.round(n.h * src.height));
+    const c = Imaging.makeCanvas(w, h); c.getContext("2d").drawImage(src, x, y, w, h, 0, 0, w, h);
+    return c;
   }
   /** رسم عنصر مع تدويره حول مركزه */
   function drawItem(c2d, p) {
@@ -438,7 +456,12 @@ export async function openAnnotate(page, onSave) {
   async function restyle(it) {
     const my = (it._seq = (it._seq || 0) + 1);
     const isText = it.kind === "text";
-    const bmp = isText ? await renderText(it.style) : renderGraphic(bitmaps.get(it.src), it.style, it.crop);
+    let bmp;
+    if (isText) {
+      const full = await renderText(it.style);
+      it.fullKey = uid(); bitmaps.set(it.fullKey, full);
+      bmp = it.cropN ? cropByFraction(full, it.cropN) : full;      // القص يبقى بعد تغيير التنسيق
+    } else bmp = renderGraphic(bitmaps.get(it.src), it.style, it.crop);
     if (my !== it._seq) return;
     const key = uid(); bitmaps.set(key, bmp);
     const cx = it.x + it.w / 2, cy = it.y + it.h / 2;

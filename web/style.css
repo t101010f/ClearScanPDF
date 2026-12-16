@@ -411,3 +411,4 @@ input, textarea { font: inherit; }
 .tbar[data-kind="image"] [data-tb="crop"], .tbar[data-kind="sig"] [data-tb="crop"] { display: grid !important; }
 .crop-hint .hint-text { margin: 0 4px 6px; text-align: center; }
 .crop-btns { gap: 6px; }
+.tbar[data-kind="icon"] [data-tb="crop"] { display: grid !important; }
