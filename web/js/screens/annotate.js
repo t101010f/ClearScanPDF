@@ -375,7 +375,7 @@ export async function openAnnotate(page, onSave) {
   const onResize = () => { zoom.reset(); layout(); };
   window.addEventListener("resize", onResize);
   push({
-    el, onShow: () => { requestAnimationFrame(layout); loadSigs(); },
+    el, unsaved: () => dirtyGuard && undo.length > 0, onShow: () => { requestAnimationFrame(layout); loadSigs(); },
     onBack: () => {
       if (!dirtyGuard || !undo.length) return true;
       confirmDlg("تجاهل التعديلات؟", "لن تُحفظ التواقيع والرسوم.", "تجاهل").then((ok) => { if (ok) { dirtyGuard = false; back(); } });

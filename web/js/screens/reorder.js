@@ -103,7 +103,7 @@ export async function openReorder(doc, onSaved) {
   });
 
   push({
-    el, onShow: render,
+    el, unsaved: () => dirty, onShow: render,
     onBack: () => {
       if (!dirty) return true;
       confirmDlg("تجاهل التغييرات؟", "لن يُحفظ الترتيب الجديد.", "تجاهل").then((ok) => { if (ok) { dirty = false; back(); } });

@@ -85,11 +85,45 @@ export function popTo(predicate) {
 window.addEventListener("popstate", () => {
   if (popGuard > 0) { popGuard--; return; }
   // زر الرجوع في الجوال
-  if (closeTopOverlay()) { history.pushState({ depth: stack.length }, ""); return; }
+  if (overlays.length) { closeTopOverlay(); history.pushState({ depth: stack.length }, ""); return; }
   const cur = current();
   if (cur && cur.onBack && cur.onBack() === false) { history.pushState({ depth: stack.length }, ""); return; }
-  if (stack.length <= 1) return;
+  if (stack.length <= 1) { askExit(); return; }
   popInternal();
+});
+
+/* ---------- تأكيد الخروج من الموقع عند الرجوع من الشاشة الرئيسية ---------- */
+let exitOpen = false;
+async function askExit() {
+  if (exitOpen) return;
+  exitOpen = true;
+  // نعيد خطوة الحماية فوراً: ضغط رجوع أثناء ظهور الرسالة يغلق الرسالة فقط
+  history.pushState({ depth: stack.length }, "");
+  const ok = await dialog({
+    title: "الخروج من الموقع؟",
+    body: `<p>هل تريد الخروج من T Scanner؟</p><p class="hint-text">مستنداتك محفوظة على جهازك ولن تضيع.</p>`,
+    buttons: [{ label: "البقاء", value: false, primary: true }, { label: "خروج", value: true, danger: true }],
+  });
+  exitOpen = false;
+  if (!ok) return;
+  // تجاوز خطوة الحماية والرجوع للصفحة التي قبل الموقع
+  let left = false;
+  addEventListener("pagehide", () => (left = true), { once: true });
+  popGuard++;
+  history.go(-2);
+  setTimeout(() => {
+    if (left || document.visibilityState !== "visible") return;
+    // لا توجد صفحة قبل الموقع: نزيل خطوة الحماية فتغلقه ضغطة الرجوع التالية
+    history.back();
+    toast("اضغط رجوع مرة أخرى للخروج", 2500);
+    const rearm = () => history.pushState({ depth: stack.length }, "");
+    document.addEventListener("pointerdown", rearm, { once: true, capture: true });
+  }, 700);
+}
+
+/* ---------- تنبيه المتصفح عند الإغلاق أو التحديث مع وجود عمل غير محفوظ ---------- */
+window.addEventListener("beforeunload", (e) => {
+  if (stack.some((sc) => sc.unsaved && sc.unsaved())) { e.preventDefault(); e.returnValue = ""; }
 });
 
 /* ---------- النوافذ المنبثقة ---------- */

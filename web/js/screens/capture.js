@@ -172,7 +172,7 @@ function openCamera(session) {
 
   async function replaceWithGallery() { back(); await fromGallery(session); }
 
-  push({ el, capture: true, onShow: () => { if (!stream) start(); }, onClose: stop });
+  push({ el, capture: true, unsaved: () => shots.length > 0, onShow: () => { if (!stream) start(); }, onClose: stop });
 }
 
 let audioCtx = null;
@@ -297,7 +297,7 @@ export function openCrop(item, opts) {
       opts.onConfirm();
     }
   });
-  push({ el, capture: true, onShow: () => requestAnimationFrame(layout), onClose: () => { window.removeEventListener("resize", onResize); if (!confirmed) opts.onCancel && opts.onCancel(); } });
+  push({ el, capture: true, unsaved: () => true, onShow: () => requestAnimationFrame(layout), onClose: () => { window.removeEventListener("resize", onResize); if (!confirmed) opts.onCancel && opts.onCancel(); } });
 }
 
 /* ---------- الفلاتر ---------- */
@@ -350,7 +350,7 @@ function openFilter(item, opts) {
     }
     else if (a === "ok") opts.onConfirm();
   });
-  replace({ el, capture: true, onShow: render });
+  replace({ el, capture: true, unsaved: () => true, onShow: render });
 }
 
 function adjustDialog(item, render) {
@@ -402,7 +402,7 @@ function openReview(session) {
     else if (a === "save") save(session);
   });
   push({
-    el, capture: true, review: true, onShow: () => renderReview(session),
+    el, capture: true, review: true, unsaved: () => session.items.length > 0 && !session.saved, onShow: () => renderReview(session),
     onBack: () => {
       if (!session.items.length || session.saved) return true;
       confirmDlg("تجاهل الصفحات؟", "لن تُحفظ الصفحات الممسوحة.", "تجاهل").then((ok) => { if (ok) { session.saved = true; back(); } });
