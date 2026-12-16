@@ -205,14 +205,15 @@ export function openCrop(item, opts) {
   const el = h(`<section class="dark">
     <header class="topbar"><button class="icon-btn" data-a="back" aria-label="رجوع">→</button><h1>${esc(opts.title || "ضبط الحدود")}</h1><span class="spacer"></span></header>
     <div class="stage crop-stage"><canvas class="crop-canvas"></canvas><canvas class="loupe" width="150" height="150" hidden></canvas></div>
-    <p class="hint">${esc(opts.hint || "اسحب الدوائر إلى زوايا الورقة")}</p>
-    <div class="toolrow">
-      <button class="tool" data-a="auto"><span>✨</span>التحديد التلقائي</button>
-      <button class="tool" data-a="full"><span>⛶</span>تحديد الصورة كاملة</button>
-      <button class="tool" data-a="rotl"><span>↺</span>تدوير لليسار</button>
-      <button class="tool" data-a="rotr"><span>↻</span>تدوير لليمين</button>
-    </div>
-    <footer class="bottombar"><button class="btn primary big wide" data-a="ok">✓ تأكيد</button></footer>
+    ${opts.hint ? `<p class="hint">${esc(opts.hint)}</p>` : ""}
+    <footer class="crop-bar">
+      <button data-a="auto" aria-label="التحديد التلقائي" title="التحديد التلقائي"><svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg></button>
+      <button data-a="full" aria-label="تحديد الصورة كاملة" title="تحديد الصورة كاملة"><svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><path d="M3 5v4h2V5h4V3H5c-1.1 0-2 .9-2 2zm2 10H3v4c0 1.1.9 2 2 2h4v-2H5v-4zm14 4h-4v2h4c1.1 0 2-.9 2-2v-4h-2v4zm0-16h-4v2h4v4h2V5c0-1.1-.9-2-2-2z"/></svg></button>
+      <button data-a="rotl" aria-label="تدوير لليسار" title="تدوير لليسار"><svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><path d="M7.11 8.53L5.7 7.11C4.8 8.27 4.24 9.61 4.07 11h2.02c.14-.87.49-1.72 1.02-2.47zM6.09 13H4.07c.17 1.39.72 2.73 1.62 3.89l1.41-1.42c-.52-.75-.87-1.59-1.01-2.47zm1.01 5.32c1.16.9 2.51 1.44 3.9 1.61V17.9c-.87-.15-1.71-.49-2.46-1.03L7.1 18.32zM13 4.07V1L8.45 5.55 13 10V6.09c2.84.48 5 2.94 5 5.91s-2.16 5.43-5 5.91v2.02c3.95-.49 7-3.85 7-7.93s-3.05-7.44-7-7.93z"/></svg></button>
+      <button data-a="rotr" aria-label="تدوير لليمين" title="تدوير لليمين"><svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><path d="M15.55 5.55L11 1v3.07C7.06 4.56 4 7.92 4 12s3.05 7.44 7 7.93v-2.02c-2.84-.48-5-2.94-5-5.91s2.16-5.43 5-5.91V10l4.55-4.45zM19.93 11c-.17-1.39-.72-2.73-1.62-3.89l-1.42 1.42c.54.75.88 1.6 1.02 2.47h2.02zM13 17.9v2.02c1.39-.17 2.74-.71 3.9-1.61l-1.44-1.44c-.75.54-1.59.89-2.46 1.03zm3.89-2.42l1.42 1.41c.9-1.16 1.45-2.5 1.62-3.89h-2.02c-.14.87-.48 1.72-1.02 2.48z"/></svg></button>
+      <span class="spacer"></span>
+      <button data-a="ok" class="crop-ok" aria-label="تأكيد" title="تأكيد"><svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg></button>
+    </footer>
   </section>`);
   const cv = $(".crop-canvas", el), ctx = cv.getContext("2d");
   const loupe = $(".loupe", el), lctx = loupe.getContext("2d");
@@ -243,11 +244,25 @@ export function openCrop(item, opts) {
       ctx.beginPath(); ctx.arc(p.x * s, p.y * s, i === drag ? 17 : 14, 0, Math.PI * 2);
       ctx.fillStyle = "rgba(255,255,255,.3)"; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = acc; ctx.stroke();
     });
+    // مربعات منتصف الأضلاع: تحريك الضلع كاملاً
+    for (let i = 0; i < 4; i++) {
+      const m = mid(i), r = drag === 4 + i ? 13 : 11;
+      ctx.fillStyle = "rgba(255,255,255,.3)"; ctx.fillRect(m.x * s - r, m.y * s - r, r * 2, r * 2);
+      ctx.lineWidth = 3; ctx.strokeStyle = acc; ctx.strokeRect(m.x * s - r, m.y * s - r, r * 2, r * 2);
+    }
   }
+  const mid = (i) => { const a = item.quad[i], b = item.quad[(i + 1) % 4]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
   // الإحداثيات من حجم العنصر الفعلي على الشاشة (يعمل مع التكبير)
   const pt = (e) => { const r = cv.getBoundingClientRect(), k = item.canvas.width / r.width; return { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k }; };
   const screenK = () => cv.getBoundingClientRect().width / item.canvas.width;
-  const hit = (e) => { const p = pt(e); let best = -1, bd = 34 / screenK(); item.quad.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; best = i; } }); return best; };
+  // 0..3 زوايا، 4..7 منتصف الأضلاع
+  const hit = (e) => {
+    const p = pt(e); let best = -1, bd = 34 / screenK();
+    item.quad.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; best = i; } });
+    for (let i = 0; i < 4; i++) { const m = mid(i), d = Math.hypot(m.x - p.x, m.y - p.y); if (d < bd * 0.9) { bd = d; best = 4 + i; } }
+    return best;
+  };
+  let edgeStart = null;
   function showLoupe(p, cx) {
     const size = loupe.width, reg = size / 3;
     lctx.fillStyle = "#000"; lctx.fillRect(0, 0, size, size);
@@ -260,13 +275,25 @@ export function openCrop(item, opts) {
   cv.addEventListener("pointerdown", (e) => {
     const best = hit(e);
     if (best < 0) return;
-    drag = best; cv.setPointerCapture(e.pointerId); draw(); showLoupe(item.quad[best], e.clientX); e.preventDefault();
+    drag = best; cv.setPointerCapture(e.pointerId);
+    edgeStart = best >= 4 ? { p0: pt(e), a: { ...item.quad[best - 4] }, b: { ...item.quad[(best - 3) % 4] } } : null;
+    draw(); showLoupe(best >= 4 ? mid(best - 4) : item.quad[best], e.clientX); e.preventDefault();
   });
   cv.addEventListener("pointermove", (e) => {
     if (drag < 0) return;
     const p = pt(e), c = item.canvas;
-    p.x = Math.max(0, Math.min(c.width, p.x)); p.y = Math.max(0, Math.min(c.height, p.y));
-    item.quad[drag] = p; draw(); showLoupe(p, e.clientX);
+    const clampP = (q) => ({ x: Math.max(0, Math.min(c.width, q.x)), y: Math.max(0, Math.min(c.height, q.y)) });
+    if (drag >= 4 && edgeStart) {
+      // تحريك الضلع عمودياً على اتجاهه
+      const { a, b, p0 } = edgeStart, ex = b.x - a.x, ey = b.y - a.y, len = Math.hypot(ex, ey) || 1;
+      const nx = -ey / len, ny = ex / len, dist = (p.x - p0.x) * nx + (p.y - p0.y) * ny;
+      const i = drag - 4;
+      item.quad[i] = clampP({ x: a.x + nx * dist, y: a.y + ny * dist });
+      item.quad[(i + 1) % 4] = clampP({ x: b.x + nx * dist, y: b.y + ny * dist });
+      draw(); showLoupe(mid(i), e.clientX); return;
+    }
+    const q = clampP(p);
+    item.quad[drag] = q; draw(); showLoupe(q, e.clientX);
   });
   const end = () => { if (drag < 0) return; drag = -1; loupe.hidden = true; draw(); };
   cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
