@@ -271,7 +271,7 @@ export function openCrop(item, opts) {
     if (loupe.width !== size) { loupe.width = size; loupe.height = size; }
     loupe.style.width = loupe.style.height = css + "px";
     const k = r.width / item.canvas.width;          // بكسلات الشاشة لكل بكسل في الصورة
-    const reg = css / 2.5 / k;                       // تكبير 2.5× عمّا يظهر على الشاشة
+    const reg = css / 1.6 / k;                       // تكبير 1.6× عمّا يظهر على الشاشة
     lctx.fillStyle = "#000"; lctx.fillRect(0, 0, size, size);
     lctx.imageSmoothingQuality = "high";
     lctx.drawImage(item.canvas, p.x - reg / 2, p.y - reg / 2, reg, reg, 0, 0, size, size);
