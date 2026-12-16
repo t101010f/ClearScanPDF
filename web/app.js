@@ -411,6 +411,60 @@
 
   function safeName(n) { return (n || defaultName()).replace(/[\\/:*?"<>|#&']/g, "-").trim(); }
 
+  /* ================= مجلد على الجهاز =================
+     عند دعم المتصفح (File System Access API) يختار المستخدم مجلداً مرة واحدة،
+     فتُحفظ ملفات PDF والنسخ الاحتياطية فيه مباشرة داخل مجلدين فرعيين.
+     وإلا تُحفظ في مجلد التنزيلات. */
+  const FS = (() => {
+    const supported = "showDirectoryPicker" in window;
+    let handle = null;
+    const kv = () => new Promise((res, rej) => {
+      const r = indexedDB.open("clearscan-settings", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("kv");
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+    async function get(k) { const db = await kv(); return new Promise((res) => { const q = db.transaction("kv").objectStore("kv").get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(null); }); }
+    async function set(k, v) { const db = await kv(); return new Promise((res) => { const t = db.transaction("kv", "readwrite"); v == null ? t.objectStore("kv").delete(k) : t.objectStore("kv").put(v, k); t.oncomplete = res; t.onerror = res; }); }
+    async function load() { if (supported) handle = (await get("dir")) || null; return handle; }
+    async function pick() {
+      handle = await window.showDirectoryPicker({ id: "clearscan", mode: "readwrite", startIn: "documents" });
+      await set("dir", handle); return handle;
+    }
+    async function forget() { handle = null; await set("dir", null); }
+    /** تُستدعى مباشرة بعد ضغط الزر لطلب الإذن قبل أي عمل طويل */
+    async function ready() {
+      if (!handle) return false;
+      try {
+        const opts = { mode: "readwrite" };
+        if ((await handle.queryPermission(opts)) === "granted") return true;
+        return (await handle.requestPermission(opts)) === "granted";
+      } catch (_) { return false; }
+    }
+    async function write(sub, name, blob) {
+      const dir = await handle.getDirectoryHandle(sub, { create: true });
+      const fh = await dir.getFileHandle(name, { create: true });
+      const w = await fh.createWritable(); await w.write(blob); await w.close();
+    }
+    return { supported, load, pick, forget, ready, write, get handle() { return handle; } };
+  })();
+
+  function renderFolder() {
+    $("#folderName").textContent = FS.handle ? "📁 " + FS.handle.name : "مجلد التنزيلات";
+    $("#btnPickFolder").hidden = !FS.supported;
+    $("#btnPickFolder").textContent = FS.handle ? "تغيير" : "📁 اختيار مجلد";
+    $("#folderNote").hidden = FS.supported;
+  }
+
+  /** يحفظ الملف في المجلد المختار إن وُجد، وإلا يُنزّله */
+  async function saveFile(blob, name, sub, useFolder) {
+    if (useFolder) {
+      try { await FS.write(sub, name, blob); toast(`تم الحفظ في ${FS.handle.name}/${sub} ✓`, 3000); return; }
+      catch (err) { console.warn(err); }
+    }
+    download(blob, name);
+    toast("تم تنزيل الملف ✓");
+  }
+
   function download(blob, name) {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob); a.download = name;
@@ -420,6 +474,7 @@
 
   async function exportPdf(share) {
     closeSheets();
+    const useFolder = !share && (await FS.ready());
     toast("جاري إنشاء PDF…", 60000);
     try {
       const blob = await buildPdf(pages);
@@ -429,8 +484,7 @@
         try { await navigator.share({ files: [new File([blob], name, { type: "application/pdf" })], title: name }); return; }
         catch (err) { if (err.name === "AbortError") return; }
       }
-      download(blob, name);
-      toast("تم تنزيل الملف ✓");
+      await saveFile(blob, name, "PDF", useFolder);
     } catch (err) { console.error(err); toast("حدث خطأ أثناء إنشاء PDF"); }
   }
 
@@ -439,6 +493,7 @@
   const dataURLToBlob = async (u) => (await fetch(u)).blob();
 
   async function backup(docIds) {
+    const useFolder = await FS.ready();
     toast("جاري تجهيز النسخة الاحتياطية…", 60000);
     const allDocs = await DB.docs();
     const chosen = docIds ? allDocs.filter((d) => docIds.includes(d.id)) : allDocs;
@@ -455,8 +510,7 @@
       ? `${safeName(chosen[0].name)} - نسخة احتياطية.json`
       : `ClearScanPDF نسخة احتياطية ${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}.json`;
     $("#toast").hidden = true;
-    download(blob, name);
-    toast(`تم تصدير ${chosen.length} مستند ✓`);
+    await saveFile(blob, name, "نسخ احتياطية", useFolder);
   }
 
   async function restore(file) {
@@ -482,6 +536,7 @@
     const ps = await DB.allPages();
     const bytes = ps.reduce((a, p) => a + (p.original?.size || 0) + (p.processed?.size || 0) + (p.thumb?.size || 0), 0);
     $("#stats").innerHTML = `<div><b>${docs.length}</b><span>مستند</span></div><div><b>${ps.length}</b><span>صفحة</span></div><div><b>${fmtSize(bytes)}</b><span>الحجم</span></div>`;
+    renderFolder();
     $("#sheetData").hidden = false;
   }
 
@@ -565,6 +620,10 @@
     "exp-share": () => exportPdf(true),
 
     "backup-all": () => { closeSheets(); if (!docs.length) return toast("لا توجد بيانات للتصدير"); backup(null); },
+    "pick-folder": async () => {
+      try { await FS.pick(); renderFolder(); toast("سيتم حفظ الملفات في هذا المجلد ✓"); }
+      catch (err) { if (err.name !== "AbortError") toast("لم يسمح المتصفح باختيار هذا المجلد"); }
+    },
     "restore": () => { closeSheets(); $("#fileBackup").click(); },
     "wipe-all": async () => {
       closeSheets();
@@ -589,6 +648,7 @@
   // اطلب من المتصفح ألا يمسح البيانات تلقائياً
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
+  FS.load().catch(() => {});
   loadLibrary().catch((e) => { console.error(e); toast("تعذّر فتح قاعدة البيانات المحلية"); });
 
   window.__cs = { DB, actions, restore, loadLibrary }; // للاختبار

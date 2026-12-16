@@ -1,5 +1,5 @@
 /* يحفظ ملفات الموقع في المتصفح ليعمل بدون إنترنت */
-const CACHE = "clearscan-v1";
+const CACHE = "clearscan-v2";
 const FILES = [
   "./", "index.html", "style.css", "app.js", "imaging.js",
   "vendor/jspdf.umd.min.js", "cairo.ttf", "manifest.webmanifest",
