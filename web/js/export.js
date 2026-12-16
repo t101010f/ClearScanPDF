@@ -4,7 +4,7 @@ import { settings, OPTIONS } from "./settings.js";
 import { downloadBlob, safeName, toast } from "./ui.js";
 
 /* ---------- PDF ---------- */
-export async function buildPdf(pages, { quality = 0.92, password = "", pageSize, onProgress } = {}) {
+export async function buildPdf(pages, { quality = 0.92, password = "", pageSize, orientation, onProgress } = {}) {
   const { jsPDF } = window.jspdf;
   const s = settings();
   const sizeKey = pageSize || s.pdfPageSize;
@@ -20,7 +20,8 @@ export async function buildPdf(pages, { quality = 0.92, password = "", pageSize,
       const k = 842 / Math.max(c.width, c.height); pw = c.width * k; ph = c.height * k;
     } else {
       pw = baseW; ph = baseH;
-      const wantLandscape = s.pdfOrientation === "LANDSCAPE" || (s.pdfOrientation === "AUTO" && landscapeImg);
+      const ori = orientation || s.pdfOrientation;       // اتجاه المستند نفسه، وإلا الإعداد العام
+      const wantLandscape = ori === "LANDSCAPE" || (ori === "AUTO" && landscapeImg);
       if (wantLandscape) [pw, ph] = [ph, pw];
     }
     // الدقة: لا داعي لبكسلات أكثر من حجم الصفحة × dpi
@@ -48,7 +49,7 @@ export async function buildPdf(pages, { quality = 0.92, password = "", pageSize,
 export async function docPdf(doc, pages, extra = {}) {
   // ملف PDF مستورد ولم يُعدَّل: يُعاد الملف الأصلي نفسه بايتاً ببايت
   if (doc.sourcePdf && !doc.renderPdf && !extra.password && extra.allowOriginal !== false) return doc.sourcePdf;
-  return buildPdf(pages, { quality: Math.min(0.95, (doc.pdfQuality || 100) / 100 * 0.95), pageSize: doc.pdfPageSize, ...extra });
+  return buildPdf(pages, { quality: Math.min(0.95, (doc.pdfQuality || 100) / 100 * 0.95), pageSize: doc.pdfPageSize, orientation: doc.pdfOrientation, ...extra });
 }
 
 /* ---------- JPG ---------- */

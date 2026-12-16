@@ -195,18 +195,27 @@ export async function openViewer(docId, startIndex = 0) {
   }
 
   async function pdfSettings() {
-    let size = doc.pdfPageSize || "A4", q = doc.pdfQuality || 100;
+    let size = doc.pdfPageSize || "A4", q = doc.pdfQuality || 100, ori = doc.pdfOrientation || settings().pdfOrientation || "AUTO";
+    const ORI = [["AUTO", "تلقائي"], ["PORTRAIT", "▯ عمودي"], ["LANDSCAPE", "▭ أفقي"]];
     const r = await dialog({
       title: "إعدادات PDF",
-      body: `<div class="radio-list">${Object.entries(OPTIONS.pdfPageSize).map(([k, v]) => `<button class="radio-row${k === size ? " on" : ""}" data-k="${k}"><span class="radio"></span><span>${v[0]}</span></button>`).join("")}</div>
+      body: `<p class="hint-text" style="margin:0 0 4px">اتجاه الصفحة</p>
+        <div class="seg ori-seg">${ORI.map(([k, l]) => `<button data-o="${k}" class="${k === ori ? "on" : ""}">${l}</button>`).join("")}</div>
+        <p class="hint-text ori-note" style="margin:6px 0 10px"></p>
+        <p class="hint-text" style="margin:0">حجم الصفحة</p>
+        <div class="radio-list">${Object.entries(OPTIONS.pdfPageSize).map(([k, v]) => `<button class="radio-row${k === size ? " on" : ""}" data-k="${k}"><span class="radio"></span><span>${v[0]}</span></button>`).join("")}</div>
         <label class="slider-row">الجودة: <output>${q}%</output><input type="range" min="10" max="100" step="1" value="${q}"></label>`,
       buttons: [{ label: "إلغاء", value: false }, { label: "حفظ", value: true, primary: true }],
       onMount: (b) => {
         $$("[data-k]", b).forEach((r) => (r.onclick = () => { size = r.dataset.k; $$("[data-k]", b).forEach((x) => x.classList.toggle("on", x === r)); }));
         const i = $("input", b); i.oninput = () => { q = +i.value; $("output", b).textContent = q + "%"; };
+        const note = () => ($(".ori-note", b).textContent = size === "FIT_CONTENT" ? "مع «حسب حجم الصورة» يتبع الاتجاه شكل كل صورة." : ori === "AUTO" ? "تلقائي: كل صفحة حسب شكل صورتها (طولية أو عرضية)." : "");
+        $$("[data-o]", b).forEach((x) => (x.onclick = () => { ori = x.dataset.o; $$("[data-o]", b).forEach((y) => y.classList.toggle("on", y === x)); note(); }));
+        $$("[data-k]", b).forEach((x) => x.addEventListener("click", note));
+        note();
       },
     });
-    if (r) { doc.pdfPageSize = size; doc.pdfQuality = q; doc.renderPdf = true; await touch(doc); toast("تم الحفظ"); }
+    if (r) { doc.pdfPageSize = size; doc.pdfQuality = q; doc.pdfOrientation = ori; doc.renderPdf = true; await touch(doc); toast("تم الحفظ"); }
   }
 
   async function note() {
