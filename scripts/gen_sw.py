@@ -44,11 +44,17 @@ self.addEventListener("fetch", (e) => {
     return;
   }
   if (url.origin !== location.origin) return;
-  // ملفات الموقع: من المخزن أولاً (سريع وبدون إنترنت)، مع تحديثها في الخلفية
+  // ملفات الموقع: من الإنترنت أولاً لأخذ آخر تحديث، ومن المخزن عند انقطاع الإنترنت أو بطء الشبكة
   e.respondWith(caches.open(CACHE).then(async (c) => {
+    const net = fetch(req, { cache: "no-cache" }).then((res) => { if (res.ok) c.put(req, res.clone()); return res; });
+    const timeout = new Promise((r) => setTimeout(r, 4000));
+    try {
+      const res = await Promise.race([net, timeout]);
+      if (res) return res;
+    } catch (_) {}
     const hit = await c.match(req, { ignoreSearch: true });
-    const net = fetch(req).then((res) => { if (res.ok) c.put(req, res.clone()); return res; }).catch(() => null);
-    return hit || (await net) || (await c.match("index.html"));
+    if (hit) return hit;
+    try { return await net; } catch (_) { return (await c.match("index.html")) || Response.error(); }
   }));
 });
 """ % (ver, ", ".join(json.dumps(f) for f in files))

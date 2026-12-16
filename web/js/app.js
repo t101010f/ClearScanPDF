@@ -11,7 +11,17 @@ purgeOldTrash().catch(() => {});
 openLibrary();
 
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
-  navigator.serviceWorker.register("sw.js").catch((e) => console.warn("SW", e));
+  // عند نزول تحديث جديد: يُعاد تحميل الصفحة تلقائياً لتظهر الميزات الجديدة
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadController || reloaded) return;
+    reloaded = true; location.reload();
+  });
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((reg) => {
+    reg.update().catch(() => {});
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") reg.update().catch(() => {}); });
+  }).catch((e) => console.warn("SW", e));
 }
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 

@@ -10,7 +10,7 @@ import { previewPdf, emailDoc, printDoc, saveToGallery, renameDocDlg, moveDlg, t
 import { pdfToCanvases } from "../export.js";
 import { Imaging } from "../imaging.js";
 
-const VERSION = "2.0.0";
+const VERSION = "2.2.0";
 
 export function openLibrary(folder = null) {
   const inFolder = !!folder;

@@ -1,5 +1,5 @@
 /* يحفظ كل ملفات الموقع في المتصفح ليعمل بالكامل بدون إنترنت (مولَّد تلقائياً بواسطة scripts/gen_sw.py) */
-const CACHE = "tscanner-e832aa3ee3";
+const CACHE = "tscanner-4c3c3def91";
 const FILES = ["./", "cairo.ttf", "icons/icon-192.png", "icons/icon-512.png", "index.html", "js/actions.js", "js/app.js", "js/db.js", "js/export.js", "js/imaging.js", "js/ocr.js", "js/screens/annotate.js", "js/screens/capture.js", "js/screens/exportscreen.js", "js/screens/library.js", "js/screens/misc.js", "js/screens/reorder.js", "js/screens/viewer.js", "js/settings.js", "js/store.js", "js/theme.js", "js/ui.js", "js/zoom.js", "manifest.webmanifest", "style.css", "tessdata/ara.traineddata", "tessdata/eng.traineddata", "vendor/jspdf.umd.min.js", "vendor/pdfjs/pdf.min.js", "vendor/pdfjs/pdf.worker.min.js", "vendor/tesseract/tesseract-core-lstm.wasm.js", "vendor/tesseract/tesseract-core-simd-lstm.wasm.js", "vendor/tesseract/tesseract.min.js", "vendor/tesseract/worker.min.js"];
 
 self.addEventListener("install", (e) => {
@@ -29,10 +29,16 @@ self.addEventListener("fetch", (e) => {
     return;
   }
   if (url.origin !== location.origin) return;
-  // ملفات الموقع: من المخزن أولاً (سريع وبدون إنترنت)، مع تحديثها في الخلفية
+  // ملفات الموقع: من الإنترنت أولاً لأخذ آخر تحديث، ومن المخزن عند انقطاع الإنترنت أو بطء الشبكة
   e.respondWith(caches.open(CACHE).then(async (c) => {
+    const net = fetch(req, { cache: "no-cache" }).then((res) => { if (res.ok) c.put(req, res.clone()); return res; });
+    const timeout = new Promise((r) => setTimeout(r, 4000));
+    try {
+      const res = await Promise.race([net, timeout]);
+      if (res) return res;
+    } catch (_) {}
     const hit = await c.match(req, { ignoreSearch: true });
-    const net = fetch(req).then((res) => { if (res.ok) c.put(req, res.clone()); return res; }).catch(() => null);
-    return hit || (await net) || (await c.match("index.html"));
+    if (hit) return hit;
+    try { return await net; } catch (_) { return (await c.match("index.html")) || Response.error(); }
   }));
 });
