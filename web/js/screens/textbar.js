@@ -20,7 +20,7 @@ export function defaultTextStyle() {
   try { return { ...d, ...JSON.parse(localStorage.getItem(KEY) || "{}"), text: "" }; } catch (_) { return { ...d, text: "" }; }
 }
 export function rememberTextStyle(st) {
-  const { text, ...rest } = st;
+  const { text, icon, ...rest } = st;
   try { localStorage.setItem(KEY, JSON.stringify(rest)); } catch (_) {}
 }
 
@@ -39,13 +39,16 @@ export async function renderText(st) {
   const m = document.createElement("canvas").getContext("2d");
   m.font = fontCss(st);
   const hasBox = st.bg !== "none" || st.frame;
-  const pad = hasBox ? 28 : 10, lh = TEXT_PX * 1.5;
+  const pad = st.frame === "double" ? 46 : hasBox ? 28 : 10, lh = TEXT_PX * 1.5;
   const widths = lines.map((l) => m.measureText(l).width);
   const w = Math.ceil(Math.max(...widths, 10) + pad * 2 + (st.italic ? TEXT_PX * 0.2 : 0));
   const hh = Math.ceil(lines.length * lh + pad * 2 - TEXT_PX * 0.25);
   const c = Imaging.makeCanvas(w, hh), x = c.getContext("2d");
   if (st.bg !== "none") { x.globalAlpha = st.bgAlpha ?? 0.85; x.fillStyle = st.bg; roundRect(x, 0, 0, w, hh, 18); x.fill(); x.globalAlpha = 1; }
-  if (st.frame) { x.lineWidth = 6; x.strokeStyle = st.color; roundRect(x, 3, 3, w - 6, hh - 6, 16); x.stroke(); }
+  if (st.frame === "double") {
+    x.strokeStyle = st.color; x.lineWidth = 9; roundRect(x, 5, 5, w - 10, hh - 10, 22); x.stroke();
+    x.lineWidth = 3; roundRect(x, 19, 19, w - 38, hh - 38, 14); x.stroke();
+  } else if (st.frame) { x.lineWidth = 6; x.strokeStyle = st.color; roundRect(x, 3, 3, w - 6, hh - 6, 16); x.stroke(); }
   x.font = fontCss(st); x.fillStyle = st.color; x.textBaseline = "top";
   lines.forEach((l, i) => {
     const rtl = hasArabic(l);
@@ -77,6 +80,7 @@ export function createTextBar(container, hooks) {
       <button data-tb="weight" title="سمك ونمط الخط"><b>B</b></button>
       <button data-tb="bg" title="خلفية الخط"><span class="tb-bgic">A</span></button>
       <button data-tb="align" title="المحاذاة"><span class="tb-align">≡</span></button>
+      <button data-tb="opacity" title="الشفافية"><span class="tb-op">◐</span></button>
       <button data-tb="edit" title="تعديل النص">✏️</button>
       <button data-tb="min" class="tb-min" title="تصغير الشريط">‹</button>
     </div>
@@ -84,7 +88,7 @@ export function createTextBar(container, hooks) {
   </div>`);
   container.appendChild(bar);
   const panel = $(".tb-panel", bar);
-  let st = null, open = null;
+  let st = null, open = null, kind = "text";
 
   /* ---------- السحب ---------- */
   const POS = "tscanner-tbar-pos";
@@ -128,12 +132,17 @@ export function createTextBar(container, hooks) {
     let html = "";
     if (open === "font") html = `<div class="tb-title">نوع الخط</div><div class="tb-fonts">${FONTS.map(([f, l]) =>
       `<button class="${st.font === f ? "on" : ""}" data-font="${esc(f)}" style="font-family:'${f}',Cairo"><span>${esc(l)}</span><small>${esc(f)}</small></button>`).join("")}</div>`;
-    if (open === "size") html = `<div class="tb-title">حجم الخط</div>
-      <div class="tb-line"><button class="tb-step" data-step="-2">−</button><input type="range" min="6" max="144" step="1" value="${Math.round(st.size)}" data-tp="size"><button class="tb-step" data-step="2">+</button><output>${Math.round(st.size)}</output></div>
-      <div class="tb-chips">${SIZES.map((s) => `<button class="${Math.round(st.size) === s ? "on" : ""}" data-size="${s}">${s}</button>`).join("")}</div>`;
-    if (open === "color") html = `<div class="tb-title">لون الخط</div><div class="swatches">${swatches(COLORS, st.color, "color")}
-      <label class="sw custom" title="لون مخصص">🎨<input type="color" data-tp="color" value="${st.color}"></label></div>`;
-    if (open === "weight") html = `<div class="tb-title">سمك ونمط الخط</div><div class="tb-chips big">
+    const isText = kind === "text", maxSize = isText ? 144 : 400, sizes = isText ? SIZES : [40, 60, 80, 100, 140, 200];
+    if (open === "size") html = `<div class="tb-title">${isText ? "حجم الخط" : "الحجم"}</div>
+      <div class="tb-line"><button class="tb-step" data-step="-2">−</button><input type="range" min="6" max="${maxSize}" step="1" value="${Math.round(st.size)}" data-tp="size"><button class="tb-step" data-step="2">+</button><output>${Math.round(st.size)}</output></div>
+      <div class="tb-chips">${sizes.map((s) => `<button class="${Math.round(st.size) === s ? "on" : ""}" data-size="${s}">${s}</button>`).join("")}</div>`;
+    if (open === "color") html = `<div class="tb-title">${isText ? "لون الخط" : "لون الحبر"}</div><div class="swatches">${!isText ? `<button class="sw orig${!st.color ? " on" : ""}" data-color="orig" title="اللون الأصلي">◩</button>` : ""}${swatches(COLORS, st.color || "", "color")}
+      <label class="sw custom" title="لون مخصص">🎨<input type="color" data-tp="color" value="${st.color || "#000000"}"></label></div>`;
+    if (open === "opacity") html = `<div class="tb-title">الشفافية</div>
+      <div class="tb-line"><input type="range" min="0.1" max="1" step="0.05" value="${st.opacity ?? 1}" data-tp="opacity"><output>${Math.round((st.opacity ?? 1) * 100)}%</output></div>`;
+    if (open === "weight" && !isText) html = `<div class="tb-title">سمك الخط</div><div class="tb-chips big">
+      ${[["0", "عادي"], ["1", "سميك"], ["2", "أسمك"], ["3", "سميك جداً"]].map(([v, l]) => `<button class="${String(st.weight || 0) === v ? "on" : ""}" data-set="weight:${v}">${l}</button>`).join("")}</div>`;
+    else if (open === "weight") html = `<div class="tb-title">سمك ونمط الخط</div><div class="tb-chips big">
       <button class="${!st.bold ? "on" : ""}" data-set="bold:false">عادي</button>
       <button class="${st.bold ? "on" : ""}" data-set="bold:true" style="font-weight:800"${NO_BOLD.has(st.font) ? " disabled" : ""}>عريض</button>
       <button class="${st.italic ? "on" : ""}" data-toggle="italic" style="font-style:italic">مائل</button>
@@ -154,7 +163,8 @@ export function createTextBar(container, hooks) {
     if (!st) return;
     $(".tb-font", bar).style.fontFamily = `'${st.font}', Cairo`;
     $(".tb-size", bar).textContent = Math.round(st.size);
-    $(".tb-dot", bar).style.background = st.color;
+    $(".tb-dot", bar).style.background = st.color || "conic-gradient(#222 0 25%, #888 0 50%, #222 0 75%, #888 0)";
+    $(".tb-op", bar).style.opacity = Math.max(0.35, st.opacity ?? 1);
     $(".tb-bgic", bar).style.background = st.bg === "none" ? "transparent" : st.bg;
     $(".tb-bgic", bar).style.outline = st.frame ? `2px solid ${st.color}` : "";
     $(".tb-align", bar).textContent = { right: "⇥", center: "≡", left: "⇤" }[st.align] || "≡";
@@ -181,9 +191,9 @@ export function createTextBar(container, hooks) {
     if (d.font) { change({ font: d.font, bold: NO_BOLD.has(d.font) ? false : st.bold }); renderPanel(); }
     else if (d.size) { change({ size: +d.size }); renderPanel(); }
     else if (d.step) { change({ size: Math.max(6, Math.min(144, Math.round(st.size) + +d.step)) }); renderPanel(); }
-    else if (d.color) { change({ color: d.color }); renderPanel(); }
+    else if (d.color) { change({ color: d.color === "orig" ? null : d.color }); renderPanel(); }
     else if (d.bg) { change({ bg: d.bg }); renderPanel(); }
-    else if (d.set) { const [k, v] = d.set.split(":"); change({ [k]: v === "true" ? true : v === "false" ? false : v }); renderPanel(); }
+    else if (d.set) { const [k, v] = d.set.split(":"); change({ [k]: v === "true" ? true : v === "false" ? false : /^\d+$/.test(v) ? +v : v }); renderPanel(); }
     else if (d.toggle) { change({ [d.toggle]: !st[d.toggle] }); renderPanel(); }
   });
   bar.addEventListener("input", (e) => {
@@ -193,13 +203,15 @@ export function createTextBar(container, hooks) {
     if (k === "color") change({ color: e.target.value }, true);
     if (k === "bg") change({ bg: e.target.value }, true);
     if (k === "bgAlpha") change({ bgAlpha: +e.target.value }, true);
+    if (k === "opacity") { $("output", panel).textContent = Math.round(+e.target.value * 100) + "%"; change({ opacity: +e.target.value }, true); }
   });
   bar.addEventListener("change", (e) => { e.stopPropagation(); if (e.target.dataset.tp) hooks.onChange({}, false); });
 
   return {
     el: bar,
-    show(style) {
+    show(style, k = "text") {
       const first = bar.hidden;
+      if (k !== kind) { kind = k; bar.dataset.kind = k; open = null; renderPanel(); requestAnimationFrame(() => place(bar.offsetLeft, bar.offsetTop)); }
       st = style; bar.hidden = false; updateIcons();
       if (first) { open = null; renderPanel(); requestAnimationFrame(restore); }
       else if (open === "size") { const o = $("output", panel), i = $('[data-tp="size"]', panel); if (o) o.textContent = Math.round(st.size); if (i) i.value = Math.round(st.size); }
@@ -207,4 +219,19 @@ export function createTextBar(container, hooks) {
     hide() { if (!bar.hidden) { bar.hidden = true; open = null; panel.hidden = true; } },
     get visible() { return !bar.hidden; },
   };
+}
+
+/** يرسم توقيعاً/صورة بتنسيق: لون الحبر وسماكة الخط (الشفافية تُطبَّق عند الرسم على الصفحة) */
+export function renderGraphic(src, st) {
+  const w = src.width, h = src.height;
+  const r = Math.round((st.weight || 0) * Math.max(1.5, Math.max(w, h) / 260));
+  const c = Imaging.makeCanvas(w + r * 2, h + r * 2), x = c.getContext("2d");
+  if (r > 0) {
+    // سماكة: نرسم التوقيع عدة مرات بإزاحات صغيرة على شكل دائرة
+    const steps = Math.max(8, r * 4);
+    for (let i = 0; i < steps; i++) { const a = (i / steps) * Math.PI * 2; x.drawImage(src, r + Math.cos(a) * r, r + Math.sin(a) * r); }
+  }
+  x.drawImage(src, r, r);
+  if (st.color) { x.globalCompositeOperation = "source-in"; x.fillStyle = st.color; x.fillRect(0, 0, c.width, c.height); }
+  return c;
 }

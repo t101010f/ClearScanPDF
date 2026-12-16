@@ -392,3 +392,8 @@ input, textarea { font: inherit; }
 /* اللوحة لا تتجاوز عرض صف الأيقونات: العناصر تلتف أو تُمرَّر أفقياً */
 .tb-panel { width: 0; min-width: 100%; box-sizing: border-box; }
 .tbar .swatches { flex-wrap: wrap; }
+/* أدوات الشريط حسب نوع العنصر */
+.tbar[data-kind="sig"] [data-tb="font"], .tbar[data-kind="sig"] [data-tb="bg"], .tbar[data-kind="sig"] [data-tb="align"], .tbar[data-kind="sig"] [data-tb="edit"],
+.tbar[data-kind="image"] [data-tb="font"], .tbar[data-kind="image"] [data-tb="bg"], .tbar[data-kind="image"] [data-tb="align"], .tbar[data-kind="image"] [data-tb="edit"],
+.tbar[data-kind="image"] [data-tb="color"], .tbar[data-kind="image"] [data-tb="weight"] { display: none !important; }
+.tbar .sw.orig { background: linear-gradient(135deg, #222 50%, #ddd 50%); color: transparent; }

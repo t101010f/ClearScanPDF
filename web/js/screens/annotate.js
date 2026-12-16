@@ -5,7 +5,7 @@ import { listSignatures, saveSignature, deleteSignature } from "../store.js";
 import { uid } from "../db.js";
 import { openCrop } from "./capture.js";
 import { zoomable } from "../zoom.js";
-import { createTextBar, renderText, defaultTextStyle, rememberTextStyle, TEXT_PX as TPX, PAGE_PT } from "./textbar.js";
+import { createTextBar, renderText, renderGraphic, defaultTextStyle, rememberTextStyle, TEXT_PX as TPX, PAGE_PT } from "./textbar.js";
 
 const COLORS = ["#000000", "#1a3fbf", "#d32f2f", "#2e7d32", "#ffffff", "#ff9800", "#9c27b0", "#ffeb3b"];
 
@@ -61,6 +61,7 @@ export async function openAnnotate(page, onSave) {
 
   function layout() {
     const st = $(".an-stage", el), pad = 12;
+    if (st.clientWidth <= pad * 2 || st.clientHeight <= pad * 2) return;   // الشاشة مخفية الآن
     const s = Math.min((st.clientWidth - pad * 2) / W, (st.clientHeight - pad * 2) / H);
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     view = { s, dpr };
@@ -88,7 +89,8 @@ export async function openAnnotate(page, onSave) {
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(base, 0, 0); ctx.drawImage(penLayer, 0, 0);
     placed.forEach((p, i) => {
-      const img = bitmaps.get(p.key); if (img) ctx.drawImage(img, p.x, p.y, p.w, p.h);
+      const img = bitmaps.get(p.key);
+      if (img) { ctx.globalAlpha = p.style?.opacity ?? 1; ctx.drawImage(img, p.x, p.y, p.w, p.h); ctx.globalAlpha = 1; }
       if (i === selected) {
         ctx.save(); ctx.setLineDash([12 / s, 8 / s]); ctx.lineWidth = 2 / s; ctx.strokeStyle = "#2196F3"; ctx.strokeRect(p.x, p.y, p.w, p.h); ctx.restore();
         ctx.beginPath(); ctx.arc(p.x + p.w, p.y + p.h, 14 / s, 0, Math.PI * 2); ctx.fillStyle = "#2196F3"; ctx.fill();
@@ -99,7 +101,7 @@ export async function openAnnotate(page, onSave) {
     $(".item-bar", el).hidden = !itemMode;
     $(".default-bar", el).hidden = itemMode || mode !== "none";
     if (itemMode) $(".an-edit", el).hidden = placed[selected].kind !== "text";
-    if (itemMode && placed[selected].kind === "text") tbar.show(placed[selected].style); else tbar.hide();
+    if (itemMode && placed[selected].style) tbar.show(placed[selected].style, placed[selected].kind === "text" ? "text" : placed[selected].kind === "image" ? "image" : "sig"); else tbar.hide();
   }
 
   const snapshot = () => ({ strokes: strokes.slice(), placed: placed.map((p) => ({ ...p, style: p.style ? { ...p.style } : undefined })) });
@@ -168,6 +170,7 @@ export async function openAnnotate(page, onSave) {
     else if (act.kind === "resize") {
       act.q.w = Math.max(30, p.x - act.q.x); act.q.h = act.q.w * act.ratio;
       if (act.q.kind === "text" && act.q.style) { const bmp = bitmaps.get(act.q.key); act.q.style.size = (act.q.w / bmp.width) * TPX / H * PAGE_PT; }
+      else if (act.q.style) act.q.style.size = act.q.h / H * PAGE_PT;
       draw();
     }
   });
@@ -196,7 +199,8 @@ export async function openAnnotate(page, onSave) {
   function place(s) {
     commit();
     const w = W * 0.35, hh = w * (s.h / s.w);
-    placed = [...placed, { key: s.id, kind: "sig", x: (W - w) / 2, y: (H - hh) / 2, w, h: hh }];
+    placed = [...placed, { key: s.id, src: s.id, kind: "sig", x: (W - w) / 2, y: (H - hh) / 2, w, h: hh,
+      style: { size: hh / H * PAGE_PT, color: null, weight: 0, opacity: 1 } }];
     selected = placed.length - 1; draw();
     toast("اسحب العنصر لمكانه، واسحب الدائرة لتغيير الحجم");
   }
@@ -238,11 +242,14 @@ export async function openAnnotate(page, onSave) {
   /** يعيد رسم النص بعد تغيير تنسيقه مع إبقاء مركزه في مكانه */
   async function restyle(it) {
     const my = (it._seq = (it._seq || 0) + 1);
-    const bmp = await renderText(it.style);
+    const isText = it.kind === "text";
+    const bmp = isText ? await renderText(it.style) : renderGraphic(bitmaps.get(it.src), it.style);
     if (my !== it._seq) return;
     const key = uid(); bitmaps.set(key, bmp);
     const cx = it.x + it.w / 2, cy = it.y + it.h / 2;
-    const w = bmp.width * textScale(it.style), hh = w * bmp.height / bmp.width;
+    let w, hh;
+    if (isText) { w = bmp.width * textScale(it.style); hh = w * bmp.height / bmp.width; }
+    else { hh = it.style.size / PAGE_PT * H; w = hh * bmp.width / bmp.height; }
     Object.assign(it, { key, w, h: hh, x: cx - w / 2, y: cy - hh / 2 });
     draw();
   }
@@ -256,12 +263,14 @@ export async function openAnnotate(page, onSave) {
   }
   let liveOn = false;
   function onTextStyle(patch, live) {
-    if (selected < 0 || placed[selected].kind !== "text") return;
+    if (selected < 0 || !placed[selected].style) return;
     if (!Object.keys(patch).length) { liveOn = false; return; }      // انتهى سحب شريط
     if (!live || !liveOn) { commit(); liveOn = live; }
     const it = placed[selected];
     Object.assign(it.style, patch);
-    rememberTextStyle(it.style);
+    if (it.kind === "text" && !it.style.icon) rememberTextStyle(it.style);
+    // الشفافية لا تحتاج إعادة رسم
+    if (Object.keys(patch).length === 1 && "opacity" in patch) { draw(); return; }
     restyle(it);
   }
 
@@ -287,8 +296,12 @@ export async function openAnnotate(page, onSave) {
       },
     });
     if (!r) return;
-    if (r.type === "stamp") { const bmp = makeStampBitmap(r.v, r.color); placeBitmap(bmp, "icon", W * 0.42); }
-    else { const bmp = makeGlyphBitmap(r.v, r.type === "sym" ? r.color : null); placeBitmap(bmp, "icon", W * 0.12); }
+    // الأيقونات والأختام عناصر نصية: يتحكم بها شريط التنسيق بالكامل، ويمكن تعديل كلمات الختم
+    const st = r.type === "stamp"
+      ? { ...defaultTextStyle(), text: r.v, font: "Cairo", size: 36, color: r.color, bold: true, italic: false, underline: false, bg: "none", frame: "double", align: "center", opacity: 0.9, icon: true }
+      : { ...defaultTextStyle(), text: r.v, font: "Cairo", size: 60, color: r.type === "sym" ? r.color : "#000000", bold: false, italic: false, underline: false, bg: "none", frame: false, align: "center", opacity: 1, icon: true };
+    const bmp = await renderText(st);
+    placeBitmap(bmp, "text", bmp.width * textScale(st), { style: st });
   }
 
   async function addImage() {
@@ -300,7 +313,9 @@ export async function openAnnotate(page, onSave) {
       busy(false);
       const cut = await confirmDlg("إزالة الخلفية؟", "يمكن جعل الخلفية الفاتحة شفافة (مناسب للشعارات والأختام الممسوحة).", "إزالة الخلفية", false);
       if (cut) c = Imaging.extractSignature(c);
-      placeBitmap(c, "image", W * 0.4);
+      const key0 = uid(); bitmaps.set(key0, c);
+      const w0 = W * 0.4, h0 = w0 * c.height / c.width;
+      placeBitmap(c, "image", w0, { src: key0, style: { size: h0 / H * PAGE_PT, color: null, weight: 0, opacity: 1 } });
     } catch (e) { console.error(e); toast("تعذّر فتح الصورة"); }
     finally { busy(false); }
   }
@@ -362,7 +377,7 @@ export async function openAnnotate(page, onSave) {
       busy(true, "جارٍ الحفظ…");
       const out = Imaging.makeCanvas(W, H), o = out.getContext("2d");
       o.drawImage(base, 0, 0); o.drawImage(penLayer, 0, 0);
-      placed.forEach((p) => { const img = bitmaps.get(p.key); if (img) o.drawImage(img, p.x, p.y, p.w, p.h); });
+      placed.forEach((p) => { const img = bitmaps.get(p.key); if (img) { o.globalAlpha = p.style?.opacity ?? 1; o.drawImage(img, p.x, p.y, p.w, p.h); o.globalAlpha = 1; } });
       dirtyGuard = false;
       await onSave(out);
       busy(false); back();
