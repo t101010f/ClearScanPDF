@@ -28,7 +28,7 @@ export async function openAnnotate(page, onSave) {
     <div class="stage an-stage"><canvas class="an-canvas"></canvas>
 </div>
     <div class="an-bar item-bar" hidden>
-      <p class="hint-text">اسحب العنصر لمكانه، والدائرة الزرقاء لتغيير حجمه</p>
+      <p class="hint-text">اسحب العنصر لمكانه • الدائرة الزرقاء للحجم • البرتقالية للتدوير (أعلى يمين، أسفل يسار)</p>
       <div class="an-tools">
         <button data-a="edititem" class="an-edit"><span>✏️</span>تعديل النص</button>
         <button data-a="dupitem"><span>⧉</span>نسخ</button>
@@ -89,11 +89,27 @@ export async function openAnnotate(page, onSave) {
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(base, 0, 0); ctx.drawImage(penLayer, 0, 0);
     placed.forEach((p, i) => {
-      const img = bitmaps.get(p.key);
-      if (img) { ctx.globalAlpha = p.style?.opacity ?? 1; ctx.drawImage(img, p.x, p.y, p.w, p.h); ctx.globalAlpha = 1; }
+      drawItem(ctx, p);
       if (i === selected) {
-        ctx.save(); ctx.setLineDash([12 / s, 8 / s]); ctx.lineWidth = 2 / s; ctx.strokeStyle = "#2196F3"; ctx.strokeRect(p.x, p.y, p.w, p.h); ctx.restore();
-        ctx.beginPath(); ctx.arc(p.x + p.w, p.y + p.h, 14 / s, 0, Math.PI * 2); ctx.fillStyle = "#2196F3"; ctx.fill();
+        const c = center(p);
+        ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(p.rot || 0);
+        ctx.setLineDash([12 / s, 8 / s]); ctx.lineWidth = 2 / s; ctx.strokeStyle = "#2196F3"; ctx.strokeRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        ctx.restore();
+        // مقبض التكبير (الزاوية) — دائرة زرقاء
+        const rh = resizeHandle(p);
+        ctx.beginPath(); ctx.arc(rh.x, rh.y, 14 / s, 0, Math.PI * 2); ctx.fillStyle = "#2196F3"; ctx.fill();
+        // مقبض التدوير (منتصف الضلع العلوي) — دائرة برتقالية بسهم دائري وخط يصلها بالعنصر
+        const th = rotateHandle(p), top = toPage(p, p.x + p.w / 2, p.y);
+        ctx.beginPath(); ctx.moveTo(top.x, top.y); ctx.lineTo(th.x, th.y); ctx.lineWidth = 2 / s; ctx.strokeStyle = "#ff9800"; ctx.stroke();
+        ctx.beginPath(); ctx.arc(th.x, th.y, 13 / s, 0, Math.PI * 2); ctx.fillStyle = "#ff9800"; ctx.fill();
+        ctx.beginPath(); ctx.arc(th.x, th.y, 6.5 / s, -Math.PI * 0.9, Math.PI * 0.55); ctx.lineWidth = 2.2 / s; ctx.strokeStyle = "#fff"; ctx.stroke();
+        if (act && act.kind === "rotate") {
+          const deg = Math.round(((((p.rot || 0) * 180) / Math.PI) % 360 + 360) % 360);
+          ctx.font = `700 ${15 / s}px Cairo, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+          const label = `${deg > 180 ? deg - 360 : deg}°`;
+          ctx.lineWidth = 4 / s; ctx.strokeStyle = "#000"; ctx.strokeText(label, th.x, th.y - 18 / s);
+          ctx.fillStyle = "#fff"; ctx.fillText(label, th.x, th.y - 18 / s);
+        }
       }
     });
     // أدوات العنصر المحدد في اللوحة السفلية (لا شيء يغطي الصفحة)
@@ -111,11 +127,37 @@ export async function openAnnotate(page, onSave) {
   // الإحداثيات من حجم العنصر الفعلي على الشاشة (يعمل مع التكبير)
   const pt = (e) => { const r = cv.getBoundingClientRect(), k = W / r.width; return { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k }; };
   const screenK = () => cv.getBoundingClientRect().width / W;
+  /* ---------- هندسة العناصر المدوّرة ---------- */
+  const center = (q) => ({ x: q.x + q.w / 2, y: q.y + q.h / 2 });
+  /** يحوّل نقطة من الصفحة إلى إحداثيات العنصر قبل التدوير */
+  function toLocal(q, p) {
+    const c = center(q), a = -(q.rot || 0), dx = p.x - c.x, dy = p.y - c.y;
+    return { x: c.x + dx * Math.cos(a) - dy * Math.sin(a), y: c.y + dx * Math.sin(a) + dy * Math.cos(a) };
+  }
+  /** نقطة داخل العنصر (بإحداثياته) ← مكانها الفعلي على الصفحة بعد التدوير */
+  function toPage(q, lx, ly) {
+    const c = center(q), a = q.rot || 0, dx = lx - c.x, dy = ly - c.y;
+    return { x: c.x + dx * Math.cos(a) - dy * Math.sin(a), y: c.y + dx * Math.sin(a) + dy * Math.cos(a) };
+  }
+  const resizeHandle = (q) => toPage(q, q.x + q.w, q.y + q.h);           // الزاوية: تكبير وتصغير
+  const rotateHandle = (q) => toPage(q, q.x + q.w / 2, q.y - 30 / screenK());   // منتصف الضلع العلوي: تدوير
+  const inside = (q, p) => { const l = toLocal(q, p); return l.x >= q.x && l.x <= q.x + q.w && l.y >= q.y && l.y <= q.y + q.h; };
+  const near = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) < 28 / screenK();
+
   function hitSig(e) {
     const p = pt(e);
-    if (selected >= 0) { const q = placed[selected]; if (Math.hypot(p.x - (q.x + q.w), p.y - (q.y + q.h)) < 30 / screenK()) return selected; }
-    for (let i = placed.length - 1; i >= 0; i--) { const q = placed[i]; if (p.x >= q.x && p.x <= q.x + q.w && p.y >= q.y && p.y <= q.y + q.h) return i; }
+    if (selected >= 0) { const q = placed[selected]; if (near(p, resizeHandle(q)) || near(p, rotateHandle(q))) return selected; }
+    for (let i = placed.length - 1; i >= 0; i--) if (inside(placed[i], p)) return i;
     return -1;
+  }
+  /** رسم عنصر مع تدويره حول مركزه */
+  function drawItem(c2d, p) {
+    const img = bitmaps.get(p.key); if (!img) return;
+    const c = center(p);
+    c2d.save(); c2d.globalAlpha = p.style?.opacity ?? 1;
+    c2d.translate(c.x, c.y); c2d.rotate(p.rot || 0);
+    c2d.drawImage(img, -p.w / 2, -p.h / 2, p.w, p.h);
+    c2d.restore();
   }
   /** إلغاء ما بدأه الإصبع الأول عند القرص بإصبعين */
   function cancelAct() {
@@ -142,11 +184,12 @@ export async function openAnnotate(page, onSave) {
     // توقيع: تغيير الحجم أو التحريك أو التحديد
     if (selected >= 0) {
       const q = placed[selected];
-      if (Math.hypot(p.x - (q.x + q.w), p.y - (q.y + q.h)) < 30 / screenK()) { commit(); act = { kind: "resize", q, ratio: q.h / q.w }; return; }
+      if (near(p, rotateHandle(q))) { commit(); act = { kind: "rotate", q, y0: p.y, rot0: q.rot || 0 }; draw(); return; }
+      if (near(p, resizeHandle(q))) { const c = center(q); commit(); act = { kind: "resize", q, d0: Math.hypot(p.x - c.x, p.y - c.y) || 1, w0: q.w, h0: q.h }; return; }
     }
     for (let i = placed.length - 1; i >= 0; i--) {
       const q = placed[i];
-      if (p.x >= q.x && p.x <= q.x + q.w && p.y >= q.y && p.y <= q.y + q.h) {
+      if (inside(q, p)) {
         const now = Date.now();
         if (selected === i && q.kind === "text" && now - (lastTap || 0) < 350) { lastTap = 0; editTextOf(i); return; }
         lastTap = now;
@@ -167,14 +210,24 @@ export async function openAnnotate(page, onSave) {
       if (act.st.opacity < 1) rebuildPen();
       draw();
     } else if (act.kind === "move") { act.q.x = p.x - act.dx; act.q.y = p.y - act.dy; draw(); }
+    else if (act.kind === "rotate") {
+      // للأعلى ← يمين (مع عقارب الساعة)، للأسفل ← يسار. نصف دورة لكل 300 بكسل على الشاشة
+      let r = act.rot0 - (p.y - act.y0) * screenK() * (Math.PI / 300);
+      const snap = Math.round(r / (Math.PI / 2)) * (Math.PI / 2);
+      if (Math.abs(r - snap) < Math.PI / 60) r = snap;                  // التصاق عند 0° و90° و180°
+      act.q.rot = r; draw();
+    }
     else if (act.kind === "resize") {
-      act.q.w = Math.max(30, p.x - act.q.x); act.q.h = act.q.w * act.ratio;
+      // التكبير والتصغير حول مركز العنصر (يعمل مع التدوير)
+      const c = center(act.q), k = Math.max(0.05, Math.hypot(p.x - c.x, p.y - c.y) / act.d0);
+      const w = Math.max(30, act.w0 * k), hh = w * act.h0 / act.w0;
+      act.q.x = c.x - w / 2; act.q.y = c.y - hh / 2; act.q.w = w; act.q.h = hh;
       if (act.q.kind === "text" && act.q.style) { const bmp = bitmaps.get(act.q.key); act.q.style.size = (act.q.w / bmp.width) * TPX / H * PAGE_PT; }
       else if (act.q.style) act.q.style.size = act.q.h / H * PAGE_PT;
       draw();
     }
   });
-  const up = () => { act = null; };
+  const up = () => { const wasRot = act && act.kind === "rotate"; act = null; if (wasRot) draw(); };
   cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
 
   /* ---------- التواقيع المحفوظة ---------- */
@@ -377,7 +430,7 @@ export async function openAnnotate(page, onSave) {
       busy(true, "جارٍ الحفظ…");
       const out = Imaging.makeCanvas(W, H), o = out.getContext("2d");
       o.drawImage(base, 0, 0); o.drawImage(penLayer, 0, 0);
-      placed.forEach((p) => { const img = bitmaps.get(p.key); if (img) { o.globalAlpha = p.style?.opacity ?? 1; o.drawImage(img, p.x, p.y, p.w, p.h); o.globalAlpha = 1; } });
+      placed.forEach((p) => drawItem(o, p));
       dirtyGuard = false;
       await onSave(out);
       busy(false); back();
