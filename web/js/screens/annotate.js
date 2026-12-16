@@ -28,7 +28,7 @@ export async function openAnnotate(page, onSave) {
     <div class="stage an-stage"><canvas class="an-canvas"></canvas>
 </div>
     <div class="an-bar item-bar" hidden>
-      <p class="hint-text">اسحب العنصر لمكانه • الدائرة الزرقاء للحجم • البرتقالية للتدوير (أعلى يمين، أسفل يسار)</p>
+      <p class="hint-text">اسحب العنصر لمكانه • الدائرة الزرقاء للحجم • البرتقالية للتدوير (اسحبها يميناً أو يساراً)</p>
       <div class="an-tools">
         <button data-a="edititem" class="an-edit"><span>✏️</span>تعديل النص</button>
         <button data-a="dupitem"><span>⧉</span>نسخ</button>
@@ -184,7 +184,7 @@ export async function openAnnotate(page, onSave) {
     // توقيع: تغيير الحجم أو التحريك أو التحديد
     if (selected >= 0) {
       const q = placed[selected];
-      if (near(p, rotateHandle(q))) { commit(); act = { kind: "rotate", q, y0: p.y, rot0: q.rot || 0 }; draw(); return; }
+      if (near(p, rotateHandle(q))) { const c = center(q); commit(); act = { kind: "rotate", q, a0: Math.atan2(p.y - c.y, p.x - c.x), rot0: q.rot || 0 }; draw(); return; }
       if (near(p, resizeHandle(q))) { const c = center(q); commit(); act = { kind: "resize", q, d0: Math.hypot(p.x - c.x, p.y - c.y) || 1, w0: q.w, h0: q.h }; return; }
     }
     for (let i = placed.length - 1; i >= 0; i--) {
@@ -211,8 +211,9 @@ export async function openAnnotate(page, onSave) {
       draw();
     } else if (act.kind === "move") { act.q.x = p.x - act.dx; act.q.y = p.y - act.dy; draw(); }
     else if (act.kind === "rotate") {
-      // للأعلى ← يمين (مع عقارب الساعة)، للأسفل ← يسار. نصف دورة لكل 300 بكسل على الشاشة
-      let r = act.rot0 - (p.y - act.y0) * screenK() * (Math.PI / 300);
+      // العنصر يدور مع حركة الإصبع حول مركزه: السحب يميناً يدوّر يميناً، ويساراً يدوّر يساراً
+      const c = center(act.q);
+      let r = act.rot0 + (Math.atan2(p.y - c.y, p.x - c.x) - act.a0);
       const snap = Math.round(r / (Math.PI / 2)) * (Math.PI / 2);
       if (Math.abs(r - snap) < Math.PI / 60) r = snap;                  // التصاق عند 0° و90° و180°
       act.q.rot = r; draw();
