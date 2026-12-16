@@ -18,7 +18,9 @@ export async function openAnnotate(page, onSave) {
   let strokes = [], placed = [];
   const undo = [], redo = [];
   let mode = "none", selected = -1, eyedrop = false;
-  const pen = { color: "#1a3fbf", size: Math.max(3, Math.round(W / 300)), opacity: 1 };
+  // سُمك القلم بوحدات نسبية لعرض الصفحة (3 = عرض/200)
+  const pen = { color: "#1a3fbf", size: 3, opacity: 1 };
+  const penPx = () => Math.max(1, pen.size * W / 600);
   const bitmaps = new Map();
 
   const el = h(`<section class="dark annot">
@@ -47,13 +49,8 @@ export async function openAnnotate(page, onSave) {
       <div class="an-row"><span class="an-label">تواقيعي</span><div class="sig-thumbs"></div></div>
       <p class="hint-text sig-hint">اسحب العنصر لمكانه والدائرة الزرقاء لتغيير حجمه. انقر مرتين على النص لتعديله.</p>
     </div>
-    <div class="an-bar pen-bar" hidden>
-      <label class="slider-row">الحجم <input type="range" data-p="size" min="1" max="${Math.round(W / 40)}" value="${pen.size}"></label>
-      <div class="swatches">${COLORS.map((c) => `<button class="sw" data-c="${c}" style="background:${c}"></button>`).join("")}
-        <label class="sw custom" title="لون مخصص">🎨<input type="color" data-p="custom" value="${pen.color}"></label>
-        <button class="sw" data-a="eye" title="التقاط لون من الصورة">💧</button></div>
-      <label class="slider-row">الشفافية <input type="range" data-p="opacity" min="0.1" max="1" step="0.05" value="1"></label>
-      <div class="an-row"><button class="btn ghost" data-a="eraser">🧽 ممحاة</button><span class="spacer"></span><button class="btn primary" data-a="pendone">تم</button></div>
+    <div class="an-bar pen-hint" hidden>
+      <div class="an-row"><span class="hint-text pen-msg">ارسم على الصفحة بإصبعك — الأدوات في الشريط العائم</span><span class="spacer"></span><button class="btn primary small" data-a="pendone">✓ إنهاء</button></div>
     </div>
   </section>`);
   const cv = $(".an-canvas", el), ctx = cv.getContext("2d");
@@ -210,11 +207,11 @@ export async function openAnnotate(page, onSave) {
       const tmp = Imaging.makeCanvas(1, 1).getContext("2d"); tmp.drawImage(base, p.x, p.y, 1, 1, 0, 0, 1, 1);
       const d = tmp.getImageData(0, 0, 1, 1).data;
       pen.color = "#" + [d[0], d[1], d[2]].map((v) => v.toString(16).padStart(2, "0")).join("");
-      $('[data-p="custom"]', el).value = pen.color; eyedrop = false; markSwatch(); toast("تم التقاط اللون"); return;
+      eyedrop = false; if (mode === "eraser") mode = "pen"; markSwatch(); toast("تم التقاط اللون"); return;
     }
     if (mode === "pen" || mode === "eraser") {
       commit();
-      const st = mode === "pen" ? { type: "pen", color: pen.color, size: pen.size, opacity: pen.opacity, points: [p] } : { type: "erase", size: pen.size * 3, points: [p] };
+      const st = mode === "pen" ? { type: "pen", color: pen.color, size: penPx(), opacity: pen.opacity, points: [p] } : { type: "erase", size: penPx() * 3, points: [p] };
       strokes = [...strokes, st]; act = { kind: "draw", st }; drawStroke(pctx, st); draw(); return;
     }
     // توقيع: تغيير الحجم أو التحريك أو التحديد
@@ -453,15 +450,18 @@ export async function openAnnotate(page, onSave) {
     });
   }
 
-  function markSwatch() { $$(".sw[data-c]", el).forEach((b) => b.classList.toggle("on", b.dataset.c.toLowerCase() === pen.color.toLowerCase() && mode === "pen")); $('[data-a="eraser"]', el).classList.toggle("on", mode === "eraser"); }
+  function markSwatch() {
+    penBar.setActive("eraser", mode === "eraser"); penBar.setActive("eye", eyedrop); penBar.refresh();
+    $(".pen-msg", el).textContent = eyedrop ? "اضغط على الصورة لالتقاط اللون" : mode === "eraser" ? "الممحاة: امسح خطوط القلم بإصبعك" : "ارسم على الصفحة بإصبعك — الأدوات في الشريط العائم";
+  }
   function setMode(m) {
     mode = m; selected = -1;
-    $(".pen-bar", el).hidden = m === "none";
+    $(".pen-hint", el).hidden = m === "none";
+    if (m === "none") { penBar.hide(); eyedrop = false; } else penBar.show(pen, "pen");
     markSwatch(); draw();
   }
 
   el.addEventListener("click", async (e) => {
-    const c = e.target.closest("[data-c]")?.dataset.c; if (c) { pen.color = c; mode = "pen"; markSwatch(); return; }
     const a = e.target.closest("[data-a]")?.dataset.a;
     if (a === "back") back();
     else if (a === "undo" && undo.length) { redo.push(snapshot()); restore(undo.pop()); }
@@ -480,7 +480,7 @@ export async function openAnnotate(page, onSave) {
     else if (a === "brush") setMode("pen");
     else if (a === "eraser") setMode(mode === "eraser" ? "pen" : "eraser");
     else if (a === "pendone") setMode("none");
-    else if (a === "eye") { eyedrop = true; toast("اضغط على الصورة لالتقاط اللون"); }
+    else if (a === "eye") { eyedrop = true; markSwatch(); }
     else if (a === "delsig" && selected >= 0) { commit(); placed = placed.filter((_, i) => i !== selected); selected = -1; draw(); }
     else if (a === "save") {
       busy(true, "جارٍ الحفظ…");
@@ -501,6 +501,16 @@ export async function openAnnotate(page, onSave) {
 
   let dirtyGuard = true;
   const tbar = createTextBar($(".an-stage", el), { onChange: onTextStyle, onEdit: () => editTextOf(selected) });
+  // شريط القلم العائم: نفس تصميم شريط النص
+  const penBar = createTextBar($(".an-stage", el), {
+    onChange: (patch) => { Object.assign(pen, patch); if (("color" in patch) && mode === "eraser") mode = "pen"; markSwatch(); },
+    onEdit: () => {},
+    onTool: (t) => {
+      if (t === "eraser") setMode(mode === "eraser" ? "pen" : "eraser");
+      else if (t === "eye") { eyedrop = !eyedrop; markSwatch(); }
+      else if (t === "done") setMode("none");
+    },
+  }, { posKey: "tscanner-penbar-pos" });
   const zoom = zoomable($(".an-stage", el), cv, {
     panOne: (e) => mode === "none" && hitSig(e) < 0, dbl: false, host: $(".zhost", el),
     onGestureStart: cancelAct, onChange: () => requestAnimationFrame(draw),
