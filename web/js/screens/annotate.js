@@ -61,15 +61,24 @@ export async function openAnnotate(page, onSave) {
   const cv = $(".an-canvas", el), ctx = cv.getContext("2d");
   let view = { s: 1 };
 
+  // هامش حول الصفحة (يُستخدم في وضع القص ليظهر ما يخرج من الصورة عن حدود الصفحة)
+  let OX = 0, OY = 0;
   function layout() {
     const st = $(".an-stage", el), pad = 12;
     if (st.clientWidth <= pad * 2 || st.clientHeight <= pad * 2) return;   // الشاشة مخفية الآن
-    const s = Math.min((st.clientWidth - pad * 2) / W, (st.clientHeight - pad * 2) / H);
+    const CW = W + OX * 2, CH = H + OY * 2;
+    const s = Math.min((st.clientWidth - pad * 2) / CW, (st.clientHeight - pad * 2) / CH);
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     view = { s, dpr };
-    cv.style.width = W * s + "px"; cv.style.height = H * s + "px";
-    cv.width = Math.round(W * s * dpr); cv.height = Math.round(H * s * dpr);
+    cv.style.width = CW * s + "px"; cv.style.height = CH * s + "px";
+    cv.width = Math.round(CW * s * dpr); cv.height = Math.round(CH * s * dpr);
     draw();
+  }
+  function setMargin(ox, oy) {
+    if (Math.abs(ox - OX) < 1 && Math.abs(oy - OY) < 1) return;
+    OX = ox; OY = oy;
+    if (typeof zoom !== "undefined") zoom.reset();
+    layout();
   }
 
   function drawStroke(c, st) {
@@ -87,8 +96,9 @@ export async function openAnnotate(page, onSave) {
 
   function draw() {
     const { s, dpr } = view;
-    ctx.setTransform(s * dpr, 0, 0, s * dpr, 0, 0);
-    ctx.clearRect(0, 0, W, H);
+    ctx.setTransform(s * dpr, 0, 0, s * dpr, OX * s * dpr, OY * s * dpr);
+    ctx.clearRect(-OX, -OY, W + OX * 2, H + OY * 2);
+    if (OX || OY) { ctx.fillStyle = "#2a2a2a"; ctx.fillRect(-OX, -OY, W + OX * 2, H + OY * 2); }
     ctx.drawImage(base, 0, 0); ctx.drawImage(penLayer, 0, 0);
     placed.forEach((p, i) => {
       if (cropEdit && cropEdit.it === p) return;      // يُرسم في وضع القص أدناه
@@ -138,11 +148,11 @@ export async function openAnnotate(page, onSave) {
 
   const snapshot = () => ({ strokes: strokes.slice(), placed: placed.map((p) => ({ ...p, style: p.style ? { ...p.style } : undefined, crop: p.crop ? { ...p.crop } : undefined, cropN: p.cropN ? { ...p.cropN } : undefined })) });
   function commit() { undo.push(snapshot()); if (undo.length > 60) undo.shift(); redo.length = 0; }
-  function restore(st) { cropEdit = null; strokes = st.strokes; placed = st.placed; selected = -1; rebuildPen(); draw(); }
+  function restore(st) { if (cropEdit) { cropEdit = null; setMargin(0, 0); } strokes = st.strokes; placed = st.placed; selected = -1; rebuildPen(); draw(); }
 
   // الإحداثيات من حجم العنصر الفعلي على الشاشة (يعمل مع التكبير)
-  const pt = (e) => { const r = cv.getBoundingClientRect(), k = W / r.width; return { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k }; };
-  const screenK = () => cv.getBoundingClientRect().width / W;
+  const pt = (e) => { const r = cv.getBoundingClientRect(), k = (W + OX * 2) / r.width; return { x: (e.clientX - r.left) * k - OX, y: (e.clientY - r.top) * k - OY }; };
+  const screenK = () => cv.getBoundingClientRect().width / (W + OX * 2);
   /* ---------- هندسة العناصر المدوّرة ---------- */
   const center = (q) => ({ x: q.x + q.w / 2, y: q.y + q.h / 2 });
   /** يحوّل نقطة من الصفحة إلى إحداثيات العنصر قبل التدوير */
@@ -208,6 +218,14 @@ export async function openAnnotate(page, onSave) {
     if (isText && !it.fullKey) it.fullKey = it.key;
     cropEdit = { it, src, isText, kx, ky, c: center(it), rot: it.rot || 0,
       fx: it.x + padX * kx - crop0.x * kx, fy: it.y + padY * ky - crop0.y * ky, rect: { ...crop0 } };
+    // إذا خرجت الصورة الكاملة عن الصفحة نصغّر العرض حتى تظهر كلها بمقابضها
+    const { fx, fy, c, rot } = cropEdit, fw = src.width * kx, fh = src.height * ky;
+    const pts = [[fx, fy], [fx + fw, fy], [fx, fy + fh], [fx + fw, fy + fh]].map(([x, y]) => rotAbout(c, rot, x, y));
+    const minX = Math.min(...pts.map((q) => q.x)), maxX = Math.max(...pts.map((q) => q.x));
+    const minY = Math.min(...pts.map((q) => q.y)), maxY = Math.max(...pts.map((q) => q.y));
+    const extra = 0.04 * Math.max(W, H);
+    const ox = Math.min(W * 2, Math.max(0, -minX, maxX - W)), oy = Math.min(H * 2, Math.max(0, -minY, maxY - H));
+    setMargin(ox ? ox + extra : 0, oy ? oy + extra : 0);
     draw();
   }
   function cropRectLocal() { const { fx, fy, kx, ky, rect: r } = cropEdit; return { x: fx + r.x * kx, y: fy + r.y * ky, w: r.w * kx, h: r.h * ky }; }
@@ -262,8 +280,17 @@ export async function openAnnotate(page, onSave) {
     }
     draw();
   }
+  function endCrop() { cropEdit = null; setMargin(0, 0); draw(); }
+  /** هل اللمسة على مقبض أو داخل التحديد؟ (غير ذلك = تحريك العرض) */
+  function cropHit(e) {
+    if (!cropEdit) return false;
+    const p = pt(e), tol = 24 / screenK();
+    if (cropHandles().some(([, hp]) => Math.hypot(p.x - hp.x, p.y - hp.y) < tol)) return true;
+    const l = rotAbout(cropEdit.c, -cropEdit.rot, p.x, p.y), R = cropRectLocal();
+    return l.x >= R.x && l.x <= R.x + R.w && l.y >= R.y && l.y <= R.y + R.h;
+  }
   function applyCrop() {
-    const ce = cropEdit; cropEdit = null;
+    const ce = cropEdit; cropEdit = null; setMargin(0, 0);
     commit();
     const it = placed[selected] || ce.it;            // بعد commit العنصر نفسه ما زال في المصفوفة
     const target = placed.find((q) => q === ce.it) || it;
@@ -590,7 +617,7 @@ export async function openAnnotate(page, onSave) {
     }
     else if (a === "brush") setMode("pen");
     else if (a === "cropok" && cropEdit) applyCrop();
-    else if (a === "cropcancel") { cropEdit = null; draw(); }
+    else if (a === "cropcancel") endCrop();
     else if (a === "cropreset" && cropEdit) { cropEdit.rect = { x: 0, y: 0, w: cropEdit.src.width, h: cropEdit.src.height }; draw(); }
     else if (a === "eraser") setMode(mode === "eraser" ? "pen" : "eraser");
     else if (a === "pendone") setMode("none");
@@ -627,7 +654,7 @@ export async function openAnnotate(page, onSave) {
     },
   }, { posKey: "tscanner-penbar-pos" });
   const zoom = zoomable($(".an-stage", el), cv, {
-    panOne: (e) => mode === "none" && !cropEdit && hitSig(e) < 0, dbl: false, host: $(".zhost", el),
+    panOne: (e) => (cropEdit ? !cropHit(e) : mode === "none" && hitSig(e) < 0), dbl: false, host: $(".zhost", el),
     onGestureStart: cancelAct, onChange: () => requestAnimationFrame(draw),
   });
   const onResize = () => { zoom.reset(); layout(); };
