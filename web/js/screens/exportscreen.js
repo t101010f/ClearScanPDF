@@ -93,7 +93,7 @@ export async function openExport(docIds, mode) {
         if (!d.pages.length) continue;
         if (type === "PDF") {
           busy(true, "جارٍ إنشاء PDF…");
-          const blob = await docPdf(d, d.pages, { quality: Math.min(quality * 0.95, (d.pdfQuality || 100) / 100 * 0.95), password: pwOn ? pw : "" });
+          const blob = await docPdf(d, d.pages, { allowOriginal: settings().exportFileSize === "LARGE", quality: Math.min(quality * 0.95, (d.pdfQuality || 100) / 100 * 0.95), password: pwOn ? pw : "" });
           files.push(new File([blob], nameFor(d) + ".pdf", { type: "application/pdf" }));
         } else if (type === "JPG") {
           busy(true, "جارٍ تجهيز الصور…");

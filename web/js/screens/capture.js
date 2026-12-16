@@ -429,7 +429,7 @@ async function save(session) {
   busy(true, "جارٍ الحفظ…");
   try {
     const { opts } = session;
-    const doc = opts.doc || (await createDoc({ folderId: opts.folderId || null }));
+    const doc = opts.prepareDoc ? await opts.prepareDoc() : opts.doc || (await createDoc({ folderId: opts.folderId || null }));
     await addPages(doc, session.items);
     if (settings().autoSaveToGallery) {
       const pages = (await getPages(doc.id)).slice(-session.items.length);
@@ -440,7 +440,7 @@ async function save(session) {
     session.items.forEach((it) => it.thumbURL && URL.revokeObjectURL(it.thumbURL));
     busy(false);
     popTo((s) => !s.capture);
-    toast(opts.doc ? "تمت إضافة الصفحات" : "تم حفظ المستند");
+    if (!opts.prepareDoc) toast(opts.doc ? "تمت إضافة الصفحات" : "تم حفظ المستند");
     opts.onDone && opts.onDone(doc);
   } catch (e) {
     console.error(e); busy(false); toast("تعذّر الحفظ");

@@ -1,8 +1,8 @@
 // عارض المستند: الصفحات، القوائم، الملاحظة، متحسس النص، الترجمة
 import { $, $$, h, esc, push, back, toast, busy, menu, dialog, confirmDlg, sheet, plural } from "../ui.js";
-import { getDoc, getPages, deletePage, touch, trashDocs, updatePageImage, createDoc, pageRecord, addPages } from "../store.js";
+import { getDoc, getPages, deletePage, touch, trashDocs, updatePageImage, createDoc, pageRecord, addPages, forkDoc, contentChanged } from "../store.js";
 import { DB } from "../db.js";
-import { OPTIONS } from "../settings.js";
+import { OPTIONS, settings } from "../settings.js";
 import { startCapture, editSavedPage } from "./capture.js";
 import { openReorder } from "./reorder.js";
 import { openAnnotate } from "./annotate.js";
@@ -119,11 +119,29 @@ export async function openViewer(docId, startIndex = 0) {
 
   const page = () => pages[idx];
 
+  /* ---------- الاحتفاظ بالأصل: أول تعديل في هذه الجلسة يُنشئ ملفاً جديداً، والتعديلات التالية تُضاف إليه ---------- */
+  let forkedId = null;
+  async function target() {
+    if (!settings().keepOriginalOnEdit || forkedId === docId) return { doc, map: null };
+    const r = await forkDoc(doc);
+    forkedId = r.doc.id; docId = r.doc.id; doc = r.doc;
+    return { doc: r.doc, map: r.map, forked: true };
+  }
+  const mapPage = (t, p) => (t.map ? t.map.get(p.id) : p);
+  function savedMsg(t, msg) {
+    if (t && t.forked) setTimeout(() => dialog({
+      title: "تم الحفظ في ملف جديد",
+      body: `<p>حُفظ التعديل في ملف جديد باسم:<br><b>${esc(t.doc.title)}</b></p><p class="hint-text">الملف الأصلي بقي كما هو دون أي تغيير. التعديلات التالية في هذه الشاشة تُضاف إلى الملف الجديد نفسه.</p>`,
+      buttons: [{ label: "حسناً", value: true, primary: true }],
+    }), 400);
+    else toast(msg);
+  }
+
   async function optionsMenu() {
     menu([
-      { icon: "📷", label: "إضافة صفحة من الكاميرا", action: () => startCapture({ source: "camera", doc, onDone: () => load() }) },
-      { icon: "🖼️", label: "إضافة صفحة من المعرض", action: () => startCapture({ source: "gallery", doc, onDone: () => load() }) },
-      { icon: "🔢", label: "ترتيب الصفحات", action: () => pages.length && openReorder(doc, () => load()) },
+      { icon: "📷", label: "إضافة صفحة من الكاميرا", action: () => addPagesFrom("camera") },
+      { icon: "🖼️", label: "إضافة صفحة من المعرض", action: () => addPagesFrom("gallery") },
+      { icon: "🔢", label: "ترتيب الصفحات", action: () => pages.length && openReorder(doc, (t) => { savedMsg(t, "تم حفظ الترتيب"); load(); }, target) },
       "-",
       { icon: "✍️", label: "إضافة توقيع", action: sign, disabled: !pages.length },
       { icon: "✂️", label: "تعديل الصفحة", action: editPage, disabled: !pages.length },
@@ -137,14 +155,20 @@ export async function openViewer(docId, startIndex = 0) {
     ], doc.title);
   }
 
+  function addPagesFrom(source) {
+    let t = null;
+    startCapture({ source, doc, prepareDoc: async () => { t = await target(); return t.doc; }, onDone: () => { savedMsg(t, "تمت إضافة الصفحات"); load(); } });
+  }
+
   function editPage() {
     const p = page(); if (!p) return;
     editSavedPage(p, async (item) => {
       busy(true);
-      Object.assign(p, { original: item.original, quad: item.quad, mode: item.mode, colored: item.colored, brightness: item.brightness, contrast: item.contrast, rot: item.rot });
-      await updatePageImage(p, item.result);
-      await touch(doc);
-      busy(false); toast("تم تحديث الصفحة");
+      const t = await target(), tp = mapPage(t, p);
+      Object.assign(tp, { original: item.original, quad: item.quad, mode: item.mode, colored: item.colored, brightness: item.brightness, contrast: item.contrast, rot: item.rot });
+      await updatePageImage(tp, item.result);
+      await contentChanged(t.doc);
+      busy(false); savedMsg(t, "تم تحديث الصفحة");
       load();
     });
   }
@@ -152,7 +176,8 @@ export async function openViewer(docId, startIndex = 0) {
   function sign() {
     const p = page(); if (!p) return;
     openAnnotate(p, async (canvas) => {
-      await updatePageImage(p, canvas); await touch(doc); toast("تم الحفظ"); load();
+      const t = await target();
+      await updatePageImage(mapPage(t, p), canvas); await contentChanged(t.doc); savedMsg(t, "تم الحفظ"); load();
     });
   }
 
@@ -162,9 +187,11 @@ export async function openViewer(docId, startIndex = 0) {
       if (await confirmDlg("حذف المستند", "هذه آخر صفحة. حذفها ينقل المستند كله إلى المهملات.")) { await trashDocs([doc.id]); back(); }
       return;
     }
-    if (!(await confirmDlg("حذف هذه الصفحة", `الصفحة ${idx + 1} ستُحذف نهائياً.`))) return;
-    await deletePage(doc, p.id);
-    toast("تم حذف الصفحة"); load();
+    const keep = settings().keepOriginalOnEdit && forkedId !== docId;
+    if (!(await confirmDlg("حذف هذه الصفحة", keep ? `ستُحذف الصفحة ${idx + 1} في ملف جديد، ويبقى الملف الأصلي كاملاً.` : `الصفحة ${idx + 1} ستُحذف نهائياً.`))) return;
+    const t = await target();
+    await deletePage(t.doc, mapPage(t, p).id);
+    savedMsg(t, "تم حذف الصفحة"); load();
   }
 
   async function pdfSettings() {
@@ -179,7 +206,7 @@ export async function openViewer(docId, startIndex = 0) {
         const i = $("input", b); i.oninput = () => { q = +i.value; $("output", b).textContent = q + "%"; };
       },
     });
-    if (r) { doc.pdfPageSize = size; doc.pdfQuality = q; await touch(doc); toast("تم الحفظ"); }
+    if (r) { doc.pdfPageSize = size; doc.pdfQuality = q; doc.renderPdf = true; await touch(doc); toast("تم الحفظ"); }
   }
 
   async function note() {

@@ -1,7 +1,7 @@
 // مستنداتي: القائمة الجانبية، البحث، التحديد، المجلدات، الترتيب، الاستيراد
 import { $, $$, h, esc, push, back, toast, busy, menu, dialog, drawer, promptDlg, confirmDlg, fmtDate, fmtSize, pickFiles } from "../ui.js";
 import { settings, setSetting, OPTIONS, longEdge } from "../settings.js";
-import { listDocs, sortDocs, listFolders, matches, createFolder, renameFolder, deleteFolder, mergeDocs, blankPageDoc, trashCount, createDoc, addPages } from "../store.js";
+import { listDocs, sortDocs, listFolders, matches, createFolder, renameFolder, deleteFolder, mergeDocs, blankPageDoc, trashCount, createDoc, addPages, touch } from "../store.js";
 import { startCapture } from "./capture.js";
 import { openViewer } from "./viewer.js";
 import { openExport } from "./exportscreen.js";
@@ -153,6 +153,9 @@ export function openLibrary(folder = null) {
       const items = [];
       for (const c of canvases) items.push({ original: await Imaging.toBlob(c, 0.9), quad: Imaging.fullQuad(c), mode: "ORIGINAL", colored: true, rot: 0, result: c });
       await addPages(doc, items);
+      // نحتفظ بملف PDF الأصلي كما هو دون أي تعديل
+      doc.sourcePdf = new Blob([await files[0].arrayBuffer()], { type: "application/pdf" });
+      await touch(doc);
       toast(`تم استيراد ${canvases.length} صفحة`);
       load();
     } catch (e) { console.error(e); toast("تعذّر استيراد ملف PDF"); }

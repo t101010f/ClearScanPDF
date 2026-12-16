@@ -36,6 +36,7 @@ const DEFAULTS = {
   emailSubject: "",
   ocrLanguage: "ARABIC_ENGLISH",
   trashAutoDelete: true,
+  keepOriginalOnEdit: true,
   gridView: false,
   sortField: "MODIFIED",
   sortAscending: false,

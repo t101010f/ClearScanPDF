@@ -46,6 +46,8 @@ export async function buildPdf(pages, { quality = 0.92, password = "", pageSize,
 
 /** ملف PDF لمستند بإعداداته الخاصة (حجم الصفحة والجودة) */
 export async function docPdf(doc, pages, extra = {}) {
+  // ملف PDF مستورد ولم يُعدَّل: يُعاد الملف الأصلي نفسه بايتاً ببايت
+  if (doc.sourcePdf && !doc.renderPdf && !extra.password && extra.allowOriginal !== false) return doc.sourcePdf;
   return buildPdf(pages, { quality: Math.min(0.95, (doc.pdfQuality || 100) / 100 * 0.95), pageSize: doc.pdfPageSize, ...extra });
 }
 

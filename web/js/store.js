@@ -49,6 +49,7 @@ export async function createDoc({ title, folderId = null } = {}) {
 
 /** يحفظ صفحات جديدة (كل صفحة: {original, quad, mode, colored, brightness, contrast, rot, result canvas}) في مستند */
 export async function addPages(doc, items) {
+  doc.sourcePdf = null;
   const existing = await DB.pagesOf(doc.id);
   let order = existing.length ? existing[existing.length - 1].order + 1 : 0;
   const recs = [];
@@ -77,6 +78,7 @@ export async function updatePageImage(page, canvas, extra = {}) {
 }
 
 export async function reorderPages(doc, pages) {
+  doc.sourcePdf = null;
   pages.forEach((p, i) => (p.order = i));
   await DB.putMany("pages", pages);
   await touch(doc);
@@ -87,6 +89,24 @@ export async function deletePage(doc, pageId) {
   const rest = await DB.pagesOf(doc.id);
   await reorderPages(doc, rest);
   return rest;
+}
+
+/** تم تغيير محتوى المستند: لم يعد مطابقاً لملف PDF الأصلي المستورد */
+export async function contentChanged(doc) { doc.sourcePdf = null; await touch(doc); }
+
+/** ينشئ نسخة جديدة كاملة من المستند (للتعديل عليها مع بقاء الأصل كما هو). يعيد {doc, map: معرف الصفحة القديم ← الصفحة الجديدة} */
+export async function forkDoc(doc) {
+  const all = await DB.all("docs");
+  const base = doc.title.replace(/ \(معدّل(?: \d+)?\)$/, "");
+  let title = base + " (معدّل)", n = 2;
+  while (all.some((d) => d.title === title && !d.deleted)) title = `${base} (معدّل ${n++})`;
+  const now = Date.now();
+  const nd = { ...doc, id: uid(), title, created: now, updated: now, sourcePdf: null, renderPdf: false, originId: doc.id, deleted: false, deletedAt: null };
+  await DB.put("docs", nd);
+  const map = new Map();
+  const recs = (await DB.pagesOf(doc.id)).map((p) => { const c = { ...p, id: uid(), docId: nd.id }; map.set(p.id, c); return c; });
+  await DB.putMany("pages", recs);
+  return { doc: nd, map };
 }
 
 export async function renameDoc(id, title) { const d = await getDoc(id); d.title = title; await touch(d); return d; }
@@ -161,7 +181,7 @@ export function matches(doc, q) {
 /* ---------- النسخ الاحتياطي ---------- */
 const blobToDataURL = (b) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
 const dataURLToBlob = async (u) => (await fetch(u)).blob();
-const BLOB_FIELDS = ["original", "image", "thumb"];
+const BLOB_FIELDS = ["original", "image", "thumb", "sourcePdf"];
 
 export async function makeBackup() {
   const out = { app: "T Scanner Web", format: 2, exported: new Date().toISOString(), settings: settings() };

@@ -98,6 +98,8 @@ export function openSettings() {
       choice("الدقة", "pdfResolution", "pdfResolution"),
       choice("اتجاه الصفحة", "pdfOrientation", "pdfOrientation"),
       choice("مقياس الصورة", "pdfContentMode", "pdfContentMode"),
+      sw("الاحتفاظ بالملف الأصلي عند التعديل", "keepOriginalOnEdit"),
+      h(`<p class="set-note">${settings().keepOriginalOnEdit ? "عند تعديل أي مستند (توقيع، نص، قص، حذف أو إضافة صفحات، ترتيب) يُحفظ التعديل في ملف جديد ويبقى الأصل كما هو." : "التعديلات تُحفظ على المستند نفسه مباشرة."}</p>`),
 
       cat("البريد الافتراضي"),
       text("إلى", "emailTo", "", "غير محدد", "name@example.com"),

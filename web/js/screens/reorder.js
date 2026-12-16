@@ -3,7 +3,7 @@ import { $, $$, h, push, back, toast, confirmDlg, promptDlg, busy } from "../ui.
 import { getPages, reorderPages } from "../store.js";
 import { DB } from "../db.js";
 
-export async function openReorder(doc, onSaved) {
+export async function openReorder(doc, onSaved, prepare) {
   const original = await getPages(doc.id);
   let pages = [...original];
   const deleted = [];
@@ -95,10 +95,14 @@ export async function openReorder(doc, onSaved) {
       deleted.push(...pages.filter((p) => sel.has(p.id))); pages = pages.filter((p) => !sel.has(p.id)); sel = new Set(); dirty = true; render();
     } else if (a === "save") {
       busy(true);
-      for (const p of deleted) await DB.del("pages", p.id);
-      await reorderPages(doc, pages);
-      busy(false); dirty = false; toast("تم حفظ الترتيب");
-      back(); onSaved && onSaved();
+      // عند الاحتفاظ بالأصل: يُطبَّق الترتيب على نسخة جديدة
+      const t = prepare ? await prepare() : { doc, map: null };
+      const pick = (p) => (t.map ? t.map.get(p.id) : p);
+      for (const p of deleted) await DB.del("pages", pick(p).id);
+      await reorderPages(t.doc, pages.map(pick));
+      busy(false); dirty = false;
+      if (!t.forked) toast("تم حفظ الترتيب");
+      back(); onSaved && onSaved(t);
     }
   });
 
