@@ -32,37 +32,49 @@ function roundRect(x, l, t, w, h, r) {
   x.arcTo(l, t + h, l, t, r); x.arcTo(l, t, l + w, t, r); x.closePath();
 }
 
-/** يرسم النص صورةً شفافة الخلفية بالتنسيق المختار */
+/** يرسم النص صورةً شفافة الخلفية بالتنسيق المختار.
+ *  يُرسم أولاً على مساحة واسعة ثم تُحسب حدود الحبر الفعلية، حتى لا تُقص الرموز التعبيرية والحروف المائلة */
 export async function renderText(st) {
   try { await document.fonts.load(fontCss(st), st.text || "نص"); } catch (_) {}
   const lines = (st.text || " ").split(/\n/);
   const m = document.createElement("canvas").getContext("2d");
   m.font = fontCss(st);
-  const hasBox = st.bg !== "none" || st.frame;
-  const pad = st.frame === "double" ? 46 : hasBox ? 28 : 10, lh = TEXT_PX * 1.5;
-  const widths = lines.map((l) => m.measureText(l).width);
-  const w = Math.ceil(Math.max(...widths, 10) + pad * 2 + (st.italic ? TEXT_PX * 0.2 : 0));
-  const hh = Math.ceil(lines.length * lh + pad * 2 - TEXT_PX * 0.25);
-  const c = Imaging.makeCanvas(w, hh), x = c.getContext("2d");
-  if (st.bg !== "none") { x.globalAlpha = st.bgAlpha ?? 0.85; x.fillStyle = st.bg; roundRect(x, 0, 0, w, hh, 18); x.fill(); x.globalAlpha = 1; }
-  if (st.frame === "double") {
-    x.strokeStyle = st.color; x.lineWidth = 9; roundRect(x, 5, 5, w - 10, hh - 10, 22); x.stroke();
-    x.lineWidth = 3; roundRect(x, 19, 19, w - 38, hh - 38, 14); x.stroke();
-  } else if (st.frame) { x.lineWidth = 6; x.strokeStyle = st.color; roundRect(x, 3, 3, w - 6, hh - 6, 16); x.stroke(); }
+  const lh = TEXT_PX * 1.5, M = TEXT_PX;                           // هامش واسع للرسم الأولي
+  const metrics = lines.map((l) => m.measureText(l));
+  const lineW = metrics.map((mt) => Math.max(mt.width, (mt.actualBoundingBoxLeft || 0) + (mt.actualBoundingBoxRight || 0)));
+  const colW = Math.max(...lineW, 10);
+  const big = Imaging.makeCanvas(colW + M * 2, lines.length * lh + M * 2), x = big.getContext("2d");
   x.font = fontCss(st); x.fillStyle = st.color; x.textBaseline = "top";
   lines.forEach((l, i) => {
-    const rtl = hasArabic(l);
-    x.direction = rtl ? "rtl" : "ltr";
-    const align = st.align === "center" ? "center" : st.align;      // right / left / center
-    x.textAlign = align;
-    const ax = align === "center" ? w / 2 : align === "right" ? w - pad : pad;
-    const y = pad + i * lh - TEXT_PX * 0.08;
+    x.direction = hasArabic(l) ? "rtl" : "ltr";
+    const align = st.align || "center"; x.textAlign = align;
+    const ax = align === "center" ? M + colW / 2 : align === "right" ? M + colW : M;
+    const y = M + i * lh;
     x.fillText(l, ax, y);
     if (st.underline) {
-      const lw = widths[i], sx = align === "center" ? w / 2 - lw / 2 : align === "right" ? w - pad - lw : pad;
+      const lw = metrics[i].width, sx = align === "center" ? ax - lw / 2 : align === "right" ? ax - lw : ax;
       x.fillRect(sx, y + TEXT_PX * 1.12, lw, Math.max(4, TEXT_PX * 0.06));
     }
   });
+  // حدود الحبر الفعلية
+  const d = x.getImageData(0, 0, big.width, big.height).data;
+  let x0 = big.width, y0 = big.height, x1 = -1, y1 = -1;
+  for (let yy = 0; yy < big.height; yy++) for (let xx = 0; xx < big.width; xx++) if (d[(yy * big.width + xx) * 4 + 3] > 6) {
+    if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (yy < y0) y0 = yy; if (yy > y1) y1 = yy;
+  }
+  if (x1 < 0) { x0 = M; y0 = M; x1 = M + colW; y1 = M + lh; }
+  // للنص العادي نستخدم ارتفاع السطر كاملاً حتى لا يتغير الحجم مع كل حرف
+  y0 = Math.min(y0, M - TEXT_PX * 0.05); y1 = Math.max(y1, M + (lines.length - 1) * lh + TEXT_PX * 1.25);
+  const hasBox = st.bg !== "none" || st.frame;
+  const pad = st.frame === "double" ? 46 : hasBox ? 28 : 8;
+  const w = Math.ceil(x1 - x0 + 1 + pad * 2), hh = Math.ceil(y1 - y0 + 1 + pad * 2);
+  const c = Imaging.makeCanvas(w, hh), o = c.getContext("2d");
+  if (st.bg !== "none") { o.globalAlpha = st.bgAlpha ?? 0.85; o.fillStyle = st.bg; roundRect(o, 0, 0, w, hh, 18); o.fill(); o.globalAlpha = 1; }
+  if (st.frame === "double") {
+    o.strokeStyle = st.color; o.lineWidth = 9; roundRect(o, 5, 5, w - 10, hh - 10, 22); o.stroke();
+    o.lineWidth = 3; roundRect(o, 19, 19, w - 38, hh - 38, 14); o.stroke();
+  } else if (st.frame) { o.lineWidth = 6; o.strokeStyle = st.color; roundRect(o, 3, 3, w - 6, hh - 6, 16); o.stroke(); }
+  o.drawImage(big, x0 - pad, y0 - pad, w, hh, 0, 0, w, hh);
   return c;
 }
 

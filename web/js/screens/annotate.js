@@ -28,7 +28,7 @@ export async function openAnnotate(page, onSave) {
     <div class="stage an-stage"><canvas class="an-canvas"></canvas>
 </div>
     <div class="an-bar item-bar" hidden>
-      <p class="hint-text">اسحب العنصر لمكانه • الدائرة الزرقاء للحجم • البرتقالية للتدوير (اسحبها يميناً أو يساراً)</p>
+      <p class="hint-text">اسحب العنصر لمكانه • الدائرة الزرقاء للحجم • المربعات لتوسيع ضلع • البرتقالية للتدوير</p>
       <div class="an-tools">
         <button data-a="edititem" class="an-edit"><span>✏️</span>تعديل النص</button>
         <button data-a="dupitem"><span>⧉</span>نسخ</button>
@@ -97,6 +97,15 @@ export async function openAnnotate(page, onSave) {
         ctx.restore();
         // مقبض التكبير (الزاوية) — دائرة زرقاء
         const r = hr(p), rh = resizeHandle(p);
+        if (showSides(p)) {
+          ctx.save(); ctx.fillStyle = "#fff"; ctx.strokeStyle = "#2196F3"; ctx.lineWidth = 2 / s;
+          for (const [, hd] of sideHandles(p)) {
+            ctx.save(); ctx.translate(hd.x, hd.y); ctx.rotate(p.rot || 0);
+            const a = r * 0.75; ctx.fillRect(-a, -a, a * 2, a * 2); ctx.strokeRect(-a, -a, a * 2, a * 2);
+            ctx.restore();
+          }
+          ctx.restore();
+        }
         ctx.beginPath(); ctx.arc(rh.x, rh.y, r, 0, Math.PI * 2); ctx.fillStyle = "#2196F3"; ctx.fill();
         ctx.lineWidth = 1.5 / s; ctx.strokeStyle = "#fff"; ctx.stroke();
         // مقبض التدوير (منتصف الضلع العلوي) — دائرة برتقالية بسهم دائري وخط يصلها بالعنصر
@@ -150,6 +159,15 @@ export async function openAnnotate(page, onSave) {
     return toPage(q, q.x + q.w / 2, q.y - stem - hr(q));
   };
   const inside = (q, p) => { const l = toLocal(q, p); return l.x >= q.x && l.x <= q.x + q.w && l.y >= q.y && l.y <= q.y + q.h; };
+  // مقابض الأضلاع (توسيع/تضييق من جهة واحدة) — تظهر عندما يكون العنصر كبيراً بما يكفي على الشاشة
+  const showSides = (q) => Math.min(q.w, q.h) * view.s > 34;
+  function sideHandles(q) {
+    const o = hr(q) * 0.7;
+    return [
+      ["right", toPage(q, q.x + q.w + o, q.y + q.h / 2)], ["left", toPage(q, q.x - o, q.y + q.h / 2)],
+      ["bottom", toPage(q, q.x + q.w / 2, q.y + q.h + o)], ["top", toPage(q, q.x + q.w / 2, q.y - o)],
+    ];
+  }
   // منطقة اللمس أكبر قليلاً من المقبض المرسوم (لا تقل عن 18 نقطة على الشاشة)
   const near = (a, b, q) => Math.hypot(a.x - b.x, a.y - b.y) < Math.max(hr(q) * screenK() + 6, 18) / screenK();
   // فوق جسم العنصر نفسه: لا يُمسك المقبض إلا عند لمسه مباشرة، حتى يبقى تحريك العناصر الصغيرة سهلاً
@@ -157,9 +175,16 @@ export async function openAnnotate(page, onSave) {
 
   function hitSig(e) {
     const p = pt(e);
-    if (selected >= 0) { const q = placed[selected]; if (grab(p, resizeHandle(q), q) || grab(p, rotateHandle(q), q)) return selected; }
+    if (selected >= 0) { const q = placed[selected]; if (grab(p, resizeHandle(q), q) || grab(p, rotateHandle(q), q) || (showSides(q) && sideHandles(q).some(([, hd]) => grab(p, hd, q)))) return selected; }
     for (let i = placed.length - 1; i >= 0; i--) if (inside(placed[i], p)) return i;
     return -1;
+  }
+  /** يحدّث رقم الحجم في الشريط ونسبة التمدد الأفقي بعد تغيير أبعاد العنصر */
+  function syncSize(q) {
+    const bmp = bitmaps.get(q.key); if (!bmp) return;
+    q.ax = (q.w / q.h) / (bmp.width / bmp.height);
+    if (!q.style) return;
+    q.style.size = q.kind === "text" ? (q.h / bmp.height) * TPX / H * PAGE_PT : q.h / H * PAGE_PT;
   }
   /** رسم عنصر مع تدويره حول مركزه */
   function drawItem(c2d, p) {
@@ -197,6 +222,11 @@ export async function openAnnotate(page, onSave) {
       const q = placed[selected];
       if (grab(p, rotateHandle(q), q)) { const c = center(q); commit(); act = { kind: "rotate", q, a0: Math.atan2(p.y - c.y, p.x - c.x), rot0: q.rot || 0 }; draw(); return; }
       if (grab(p, resizeHandle(q), q)) { const c = center(q); commit(); act = { kind: "resize", q, d0: Math.hypot(p.x - c.x, p.y - c.y) || 1, w0: q.w, h0: q.h }; return; }
+      if (showSides(q)) for (const [side, hd] of sideHandles(q)) if (grab(p, hd, q)) {
+        // الضلع المقابل يبقى ثابتاً
+        const opp = { right: [q.x, q.y + q.h / 2], left: [q.x + q.w, q.y + q.h / 2], bottom: [q.x + q.w / 2, q.y], top: [q.x + q.w / 2, q.y + q.h] }[side];
+        commit(); act = { kind: "side", q, side, anchor: toPage(q, opp[0], opp[1]) }; return;
+      }
     }
     for (let i = placed.length - 1; i >= 0; i--) {
       const q = placed[i];
@@ -229,13 +259,26 @@ export async function openAnnotate(page, onSave) {
       if (Math.abs(r - snap) < Math.PI / 60) r = snap;                  // التصاق عند 0° و90° و180°
       act.q.rot = r; draw();
     }
+    else if (act.kind === "side") {
+      const q = act.q, r = q.rot || 0, ux = { x: Math.cos(r), y: Math.sin(r) }, uy = { x: -Math.sin(r), y: Math.cos(r) };
+      const A = act.anchor, dx = p.x - A.x, dy = p.y - A.y, min = 16 / view.s;
+      let c;
+      if (act.side === "right" || act.side === "left") {
+        const sign = act.side === "right" ? 1 : -1, nw = Math.max(min, sign * (dx * ux.x + dy * ux.y));
+        c = { x: A.x + sign * ux.x * nw / 2, y: A.y + sign * ux.y * nw / 2 }; q.w = nw;
+      } else {
+        const sign = act.side === "bottom" ? 1 : -1, nh = Math.max(min, sign * (dx * uy.x + dy * uy.y));
+        c = { x: A.x + sign * uy.x * nh / 2, y: A.y + sign * uy.y * nh / 2 }; q.h = nh;
+      }
+      q.x = c.x - q.w / 2; q.y = c.y - q.h / 2;
+      syncSize(q); draw();
+    }
     else if (act.kind === "resize") {
       // التكبير والتصغير حول مركز العنصر (يعمل مع التدوير)
       const c = center(act.q), k = Math.max(0.05, Math.hypot(p.x - c.x, p.y - c.y) / act.d0);
       const w = Math.max(30, act.w0 * k), hh = w * act.h0 / act.w0;
       act.q.x = c.x - w / 2; act.q.y = c.y - hh / 2; act.q.w = w; act.q.h = hh;
-      if (act.q.kind === "text" && act.q.style) { const bmp = bitmaps.get(act.q.key); act.q.style.size = (act.q.w / bmp.width) * TPX / H * PAGE_PT; }
-      else if (act.q.style) act.q.style.size = act.q.h / H * PAGE_PT;
+      syncSize(act.q);
       draw();
     }
   });
@@ -313,8 +356,9 @@ export async function openAnnotate(page, onSave) {
     const key = uid(); bitmaps.set(key, bmp);
     const cx = it.x + it.w / 2, cy = it.y + it.h / 2;
     let w, hh;
-    if (isText) { w = bmp.width * textScale(it.style); hh = w * bmp.height / bmp.width; }
+    if (isText) { hh = bmp.height * textScale(it.style); w = bmp.width * textScale(it.style); }
     else { hh = it.style.size / PAGE_PT * H; w = hh * bmp.width / bmp.height; }
+    w *= it.ax || 1;                                                    // يحافظ على التمدد من مقابض الأضلاع
     Object.assign(it, { key, w, h: hh, x: cx - w / 2, y: cy - hh / 2 });
     draw();
   }
