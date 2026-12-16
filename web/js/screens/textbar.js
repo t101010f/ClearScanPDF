@@ -94,6 +94,7 @@ export function createTextBar(container, hooks, opts = {}) {
       <button data-tb="align" title="المحاذاة"><span class="tb-align">≡</span></button>
       <button data-tb="opacity" title="الشفافية"><span class="tb-op">◐</span></button>
       <button data-tb="edit" title="تعديل النص">✏️</button>
+      <button data-tb="crop" title="قص الصورة">✂️</button>
       <button data-tb="eraser" title="ممحاة">🧽</button>
       <button data-tb="eye" title="التقاط لون من الصورة">💧</button>
       <button data-tb="done" class="tb-done" title="إنهاء القلم">✓</button>
@@ -196,7 +197,7 @@ export function createTextBar(container, hooks, opts = {}) {
     const tb = e.target.closest("[data-tb]")?.dataset.tb;
     if (tb === "min") { bar.classList.toggle("mini"); open = null; renderPanel(); requestAnimationFrame(() => place(bar.offsetLeft, bar.offsetTop)); return; }
     if (tb === "edit") { open = null; renderPanel(); hooks.onEdit(); return; }
-    if (tb === "eraser" || tb === "eye" || tb === "done") { open = null; renderPanel(); hooks.onTool && hooks.onTool(tb); return; }
+    if (tb === "eraser" || tb === "eye" || tb === "done" || tb === "crop") { open = null; renderPanel(); hooks.onTool && hooks.onTool(tb); return; }
     if (tb) {
       if (bar.classList.contains("mini")) bar.classList.remove("mini");
       open = open === tb ? null : tb; renderPanel();
@@ -241,16 +242,18 @@ export function createTextBar(container, hooks, opts = {}) {
 }
 
 /** يرسم توقيعاً/صورة بتنسيق: لون الحبر وسماكة الخط (الشفافية تُطبَّق عند الرسم على الصفحة) */
-export function renderGraphic(src, st) {
-  const w = src.width, h = src.height;
+export function renderGraphic(src, st, crop) {
+  // القص غير متلف: نرسم الجزء المحدد فقط من الصورة الأصلية
+  const cx = crop ? crop.x : 0, cy = crop ? crop.y : 0;
+  const w = Math.max(1, Math.round(crop ? crop.w : src.width)), h = Math.max(1, Math.round(crop ? crop.h : src.height));
   const r = Math.round((st.weight || 0) * Math.max(1.5, Math.max(w, h) / 260));
   const c = Imaging.makeCanvas(w + r * 2, h + r * 2), x = c.getContext("2d");
   if (r > 0) {
     // سماكة: نرسم التوقيع عدة مرات بإزاحات صغيرة على شكل دائرة
     const steps = Math.max(8, r * 4);
-    for (let i = 0; i < steps; i++) { const a = (i / steps) * Math.PI * 2; x.drawImage(src, r + Math.cos(a) * r, r + Math.sin(a) * r); }
+    for (let i = 0; i < steps; i++) { const a = (i / steps) * Math.PI * 2; x.drawImage(src, cx, cy, w, h, r + Math.cos(a) * r, r + Math.sin(a) * r, w, h); }
   }
-  x.drawImage(src, r, r);
+  x.drawImage(src, cx, cy, w, h, r, r, w, h);
   if (st.color) { x.globalCompositeOperation = "source-in"; x.fillStyle = st.color; x.fillRect(0, 0, c.width, c.height); }
   return c;
 }

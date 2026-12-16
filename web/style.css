@@ -406,3 +406,8 @@ input, textarea { font: inherit; }
 .tb-row .tb-done { background: var(--accent); }
 .pen-hint .hint-text { margin: 0; }
 .pen-hint .btn { white-space: nowrap; flex-direction: row; flex-shrink: 0; }
+/* زر القص للصور والتواقيع فقط */
+.tbar [data-tb="crop"] { display: none; }
+.tbar[data-kind="image"] [data-tb="crop"], .tbar[data-kind="sig"] [data-tb="crop"] { display: grid !important; }
+.crop-hint .hint-text { margin: 0 4px 6px; text-align: center; }
+.crop-btns { gap: 6px; }

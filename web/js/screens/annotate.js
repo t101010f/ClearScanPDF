@@ -49,6 +49,11 @@ export async function openAnnotate(page, onSave) {
       <div class="an-row"><span class="an-label">تواقيعي</span><div class="sig-thumbs"></div></div>
       <p class="hint-text sig-hint">اسحب العنصر لمكانه والدائرة الزرقاء لتغيير حجمه. انقر مرتين على النص لتعديله.</p>
     </div>
+    <div class="an-bar crop-hint" hidden>
+      <p class="hint-text">اسحب المقابض لتحديد الجزء المطلوب، أو اسحب داخل التحديد لتحريكه</p>
+      <div class="an-row crop-btns"><button class="btn ghost small" data-a="cropreset">إعادة ضبط</button><span class="spacer"></span>
+        <button class="btn ghost small" data-a="cropcancel">إلغاء</button><button class="btn primary small" data-a="cropok">✓ تطبيق القص</button></div>
+    </div>
     <div class="an-bar pen-hint" hidden>
       <div class="an-row"><span class="hint-text pen-msg">ارسم على الصفحة بإصبعك — الأدوات في الشريط العائم</span><span class="spacer"></span><button class="btn primary small" data-a="pendone">✓ إنهاء</button></div>
     </div>
@@ -86,6 +91,7 @@ export async function openAnnotate(page, onSave) {
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(base, 0, 0); ctx.drawImage(penLayer, 0, 0);
     placed.forEach((p, i) => {
+      if (cropEdit && cropEdit.it === p) return;      // يُرسم في وضع القص أدناه
       drawItem(ctx, p);
       if (i === selected) {
         const c = center(p);
@@ -121,16 +127,18 @@ export async function openAnnotate(page, onSave) {
       }
     });
     // أدوات العنصر المحدد في اللوحة السفلية (لا شيء يغطي الصفحة)
-    const itemMode = selected >= 0 && mode === "none";
+    if (cropEdit) drawCrop(s);
+    $(".crop-hint", el).hidden = !cropEdit;
+    const itemMode = selected >= 0 && mode === "none" && !cropEdit;
     $(".item-bar", el).hidden = !itemMode;
-    $(".default-bar", el).hidden = itemMode || mode !== "none";
+    $(".default-bar", el).hidden = itemMode || mode !== "none" || !!cropEdit;
     if (itemMode) $(".an-edit", el).hidden = placed[selected].kind !== "text";
     if (itemMode && placed[selected].style) tbar.show(placed[selected].style, placed[selected].kind === "text" ? "text" : placed[selected].kind === "image" ? "image" : "sig"); else tbar.hide();
   }
 
-  const snapshot = () => ({ strokes: strokes.slice(), placed: placed.map((p) => ({ ...p, style: p.style ? { ...p.style } : undefined })) });
+  const snapshot = () => ({ strokes: strokes.slice(), placed: placed.map((p) => ({ ...p, style: p.style ? { ...p.style } : undefined, crop: p.crop ? { ...p.crop } : undefined })) });
   function commit() { undo.push(snapshot()); if (undo.length > 60) undo.shift(); redo.length = 0; }
-  function restore(st) { strokes = st.strokes; placed = st.placed; selected = -1; rebuildPen(); draw(); }
+  function restore(st) { cropEdit = null; strokes = st.strokes; placed = st.placed; selected = -1; rebuildPen(); draw(); }
 
   // الإحداثيات من حجم العنصر الفعلي على الشاشة (يعمل مع التكبير)
   const pt = (e) => { const r = cv.getBoundingClientRect(), k = W / r.width; return { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k }; };
@@ -183,6 +191,86 @@ export async function openAnnotate(page, onSave) {
     if (!q.style) return;
     q.style.size = q.kind === "text" ? (q.h / bmp.height) * TPX / H * PAGE_PT : q.h / H * PAGE_PT;
   }
+  /* ---------- قص الصورة الحر (غير متلف) ---------- */
+  let cropEdit = null;
+  const rotAbout = (c, r, x, y) => ({ x: c.x + (x - c.x) * Math.cos(r) - (y - c.y) * Math.sin(r), y: c.y + (x - c.x) * Math.sin(r) + (y - c.y) * Math.cos(r) });
+  function startCrop() {
+    if (selected < 0) return;
+    const it = placed[selected], src = bitmaps.get(it.src), bmp = bitmaps.get(it.key);
+    if (!src || !bmp) return;
+    const crop0 = it.crop || { x: 0, y: 0, w: src.width, h: src.height };
+    const padX = (bmp.width - crop0.w) / 2, padY = (bmp.height - crop0.h) / 2;   // سماكة التوقيع تضيف هامشاً
+    const kx = it.w / bmp.width, ky = it.h / bmp.height;
+    cropEdit = { it, src, kx, ky, c: center(it), rot: it.rot || 0,
+      fx: it.x + padX * kx - crop0.x * kx, fy: it.y + padY * ky - crop0.y * ky, rect: { ...crop0 } };
+    draw();
+  }
+  function cropRectLocal() { const { fx, fy, kx, ky, rect: r } = cropEdit; return { x: fx + r.x * kx, y: fy + r.y * ky, w: r.w * kx, h: r.h * ky }; }
+  function cropHandles() {
+    const R = cropRectLocal(), { c, rot } = cropEdit, xs = [R.x, R.x + R.w / 2, R.x + R.w], ys = [R.y, R.y + R.h / 2, R.y + R.h];
+    const names = { "00": "tl", "10": "t", "20": "tr", "01": "l", "21": "r", "02": "bl", "12": "b", "22": "br" };
+    return Object.entries(names).map(([k, n]) => [n, rotAbout(c, rot, xs[+k[0]], ys[+k[1]])]);
+  }
+  function drawCrop(s) {
+    const { it, src, kx, ky, fx, fy, c, rot, rect: r } = cropEdit, op = it.style?.opacity ?? 1;
+    const R = cropRectLocal();
+    ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(rot); ctx.translate(-c.x, -c.y);
+    ctx.globalAlpha = 0.3 * op; ctx.drawImage(src, fx, fy, src.width * kx, src.height * ky);           // الصورة كاملة باهتة
+    ctx.globalAlpha = op; ctx.drawImage(src, r.x, r.y, r.w, r.h, R.x, R.y, R.w, R.h);                // الجزء المحدد واضح
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = "rgba(0,0,0,.35)"; ctx.lineWidth = 1 / s;
+    for (let i = 1; i < 3; i++) { ctx.beginPath(); ctx.moveTo(R.x + R.w * i / 3, R.y); ctx.lineTo(R.x + R.w * i / 3, R.y + R.h); ctx.moveTo(R.x, R.y + R.h * i / 3); ctx.lineTo(R.x + R.w, R.y + R.h * i / 3); ctx.stroke(); }
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 2.5 / s; ctx.strokeRect(R.x, R.y, R.w, R.h);
+    ctx.strokeStyle = "#2196F3"; ctx.lineWidth = 1.2 / s; ctx.strokeRect(R.x, R.y, R.w, R.h);
+    // مقابض على شكل زوايا وأشرطة
+    const L = Math.min(18 / s, R.w / 3, R.h / 3), T = 4.5 / s;
+    ctx.fillStyle = "#2196F3";
+    const corner = (x, y, dx, dy) => { ctx.fillRect(dx > 0 ? x : x - L, dy > 0 ? y - T / 2 : y - T / 2, L, T); ctx.fillRect(dx > 0 ? x - T / 2 : x - T / 2, dy > 0 ? y : y - L, T, L); };
+    corner(R.x, R.y, 1, 1); corner(R.x + R.w, R.y, -1, 1); corner(R.x, R.y + R.h, 1, -1); corner(R.x + R.w, R.y + R.h, -1, -1);
+    ctx.fillRect(R.x + R.w / 2 - L / 2, R.y - T / 2, L, T); ctx.fillRect(R.x + R.w / 2 - L / 2, R.y + R.h - T / 2, L, T);
+    ctx.fillRect(R.x - T / 2, R.y + R.h / 2 - L / 2, T, L); ctx.fillRect(R.x + R.w - T / 2, R.y + R.h / 2 - L / 2, T, L);
+    ctx.restore();
+  }
+  function cropDown(p) {
+    const tol = 24 / screenK();
+    let best = null, bd = tol;
+    for (const [n, hp] of cropHandles()) { const d = Math.hypot(p.x - hp.x, p.y - hp.y); if (d < bd) { bd = d; best = n; } }
+    const l = rotAbout(cropEdit.c, -cropEdit.rot, p.x, p.y), R = cropRectLocal();
+    if (best) act = { kind: "crop", h: best };
+    else if (l.x >= R.x && l.x <= R.x + R.w && l.y >= R.y && l.y <= R.y + R.h) act = { kind: "cropmove", l0: l, r0: { ...cropEdit.rect } };
+  }
+  function cropMove(p) {
+    const { src, kx, ky, fx, fy } = cropEdit, r = cropEdit.rect;
+    const l = rotAbout(cropEdit.c, -cropEdit.rot, p.x, p.y);
+    const sx = Math.max(0, Math.min(src.width, (l.x - fx) / kx)), sy = Math.max(0, Math.min(src.height, (l.y - fy) / ky));
+    const min = Math.max(8, Math.min(src.width, src.height) * 0.03);
+    if (act.kind === "cropmove") {
+      const dx = (l.x - act.l0.x) / kx, dy = (l.y - act.l0.y) / ky;
+      r.x = Math.max(0, Math.min(src.width - r.w, act.r0.x + dx)); r.y = Math.max(0, Math.min(src.height - r.h, act.r0.y + dy));
+    } else {
+      const h = act.h; let x0 = r.x, y0 = r.y, x1 = r.x + r.w, y1 = r.y + r.h;
+      if (h.includes("l")) x0 = Math.min(sx, x1 - min);
+      if (h.includes("r")) x1 = Math.max(sx, x0 + min);
+      if (h.includes("t")) y0 = Math.min(sy, y1 - min);
+      if (h.includes("b")) y1 = Math.max(sy, y0 + min);
+      Object.assign(r, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+    }
+    draw();
+  }
+  function applyCrop() {
+    const ce = cropEdit; cropEdit = null;
+    commit();
+    const it = placed[selected] || ce.it;            // بعد commit العنصر نفسه ما زال في المصفوفة
+    const target = placed.find((q) => q === ce.it) || it;
+    target.crop = { ...ce.rect };
+    const bmp = renderGraphic(ce.src, target.style, target.crop);
+    const key = uid(); bitmaps.set(key, bmp);
+    const R = { x: ce.fx + ce.rect.x * ce.kx, y: ce.fy + ce.rect.y * ce.ky, w: ce.rect.w * ce.kx, h: ce.rect.h * ce.ky };
+    const cp = rotAbout(ce.c, ce.rot, R.x + R.w / 2, R.y + R.h / 2);   // المركز الجديد على الصفحة
+    target.key = key; target.w = bmp.width * ce.kx; target.h = bmp.height * ce.ky;
+    target.x = cp.x - target.w / 2; target.y = cp.y - target.h / 2;
+    syncSize(target); draw();
+  }
   /** رسم عنصر مع تدويره حول مركزه */
   function drawItem(c2d, p) {
     const img = bitmaps.get(p.key); if (!img) return;
@@ -203,6 +291,7 @@ export async function openAnnotate(page, onSave) {
   cv.addEventListener("pointerdown", (e) => {
     const p = pt(e);
     cv.setPointerCapture(e.pointerId);
+    if (cropEdit) { cropDown(p); return; }
     if (eyedrop) {
       const tmp = Imaging.makeCanvas(1, 1).getContext("2d"); tmp.drawImage(base, p.x, p.y, 1, 1, 0, 0, 1, 1);
       const d = tmp.getImageData(0, 0, 1, 1).data;
@@ -239,6 +328,7 @@ export async function openAnnotate(page, onSave) {
   cv.addEventListener("pointermove", (e) => {
     if (!act) return;
     const p = pt(e);
+    if (act.kind === "crop" || act.kind === "cropmove") { cropMove(p); return; }
     if (act.kind === "draw") {
       const pts = act.st.points, last = pts[pts.length - 1];
       pts.push(p);
@@ -348,7 +438,7 @@ export async function openAnnotate(page, onSave) {
   async function restyle(it) {
     const my = (it._seq = (it._seq || 0) + 1);
     const isText = it.kind === "text";
-    const bmp = isText ? await renderText(it.style) : renderGraphic(bitmaps.get(it.src), it.style);
+    const bmp = isText ? await renderText(it.style) : renderGraphic(bitmaps.get(it.src), it.style, it.crop);
     if (my !== it._seq) return;
     const key = uid(); bitmaps.set(key, bmp);
     const cx = it.x + it.w / 2, cy = it.y + it.h / 2;
@@ -478,11 +568,15 @@ export async function openAnnotate(page, onSave) {
       selected = placed.length - 1; draw();
     }
     else if (a === "brush") setMode("pen");
+    else if (a === "cropok" && cropEdit) applyCrop();
+    else if (a === "cropcancel") { cropEdit = null; draw(); }
+    else if (a === "cropreset" && cropEdit) { cropEdit.rect = { x: 0, y: 0, w: cropEdit.src.width, h: cropEdit.src.height }; draw(); }
     else if (a === "eraser") setMode(mode === "eraser" ? "pen" : "eraser");
     else if (a === "pendone") setMode("none");
     else if (a === "eye") { eyedrop = true; markSwatch(); }
     else if (a === "delsig" && selected >= 0) { commit(); placed = placed.filter((_, i) => i !== selected); selected = -1; draw(); }
     else if (a === "save") {
+      if (cropEdit) applyCrop();
       busy(true, "جارٍ الحفظ…");
       const out = Imaging.makeCanvas(W, H), o = out.getContext("2d");
       o.drawImage(base, 0, 0); o.drawImage(penLayer, 0, 0);
@@ -500,7 +594,7 @@ export async function openAnnotate(page, onSave) {
   });
 
   let dirtyGuard = true;
-  const tbar = createTextBar($(".an-stage", el), { onChange: onTextStyle, onEdit: () => editTextOf(selected) });
+  const tbar = createTextBar($(".an-stage", el), { onChange: onTextStyle, onEdit: () => editTextOf(selected), onTool: (t) => { if (t === "crop") startCrop(); } });
   // شريط القلم العائم: نفس تصميم شريط النص
   const penBar = createTextBar($(".an-stage", el), {
     onChange: (patch) => { Object.assign(pen, patch); if (("color" in patch) && mode === "eraser") mode = "pen"; markSwatch(); },
@@ -512,7 +606,7 @@ export async function openAnnotate(page, onSave) {
     },
   }, { posKey: "tscanner-penbar-pos" });
   const zoom = zoomable($(".an-stage", el), cv, {
-    panOne: (e) => mode === "none" && hitSig(e) < 0, dbl: false, host: $(".zhost", el),
+    panOne: (e) => mode === "none" && !cropEdit && hitSig(e) < 0, dbl: false, host: $(".zhost", el),
     onGestureStart: cancelAct, onChange: () => requestAnimationFrame(draw),
   });
   const onResize = () => { zoom.reset(); layout(); };
