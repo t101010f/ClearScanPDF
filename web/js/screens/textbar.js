@@ -144,7 +144,7 @@ export function createTextBar(container, hooks) {
       <div class="tb-line"${st.bg === "none" ? " hidden" : ""}><span class="tb-lb">الشفافية</span><input type="range" min="0.15" max="1" step="0.05" value="${st.bgAlpha ?? 0.85}" data-tp="bgAlpha"></div>
       <div class="tb-chips"><button class="${st.frame ? "on" : ""}" data-toggle="frame">▢ إطار حول النص</button></div>`;
     if (open === "align") html = `<div class="tb-title">المحاذاة</div><div class="tb-chips big">
-      <button class="${st.align === "right" ? "on" : ""}" data-set="align:right">⇥ يمين</button>
+      <button class="${st.align === "right" ? "on" : ""}" data-set="align:right" title="يمين">⇥ يمين</button>
       <button class="${st.align === "center" ? "on" : ""}" data-set="align:center">≡ وسط</button>
       <button class="${st.align === "left" ? "on" : ""}" data-set="align:left">⇤ يسار</button></div>`;
     panel.innerHTML = html;

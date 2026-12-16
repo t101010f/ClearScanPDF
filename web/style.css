@@ -370,3 +370,25 @@ input, textarea { font: inherit; }
 .tbar .swatches { gap: 7px; }
 .tbar .sw { width: 30px; height: 30px; border-color: #fff4; }
 .tbar .sw.none { background: transparent; color: #ccc; font-size: 18px; }
+
+/* ---------- لوحات الشريط العائم: مدمجة بعرض الشريط ---------- */
+.tb-row button { width: 34px; height: 34px; font-size: 16px; }
+.tb-panel { width: auto; max-width: 100%; padding: 6px 8px 8px; max-height: 34vh; }
+.tb-title { font-size: 11px; margin-bottom: 4px; }
+.tb-fonts { display: flex; grid-template-columns: none; gap: 4px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.tb-fonts::-webkit-scrollbar { display: none; }
+.tb-fonts button { flex: 0 0 auto; padding: 3px 10px; border-radius: 99px; border-width: 1.5px; }
+.tb-fonts button span { font-size: 15px; line-height: 1.6; white-space: nowrap; }
+.tb-fonts button small { display: none; }
+.tb-line { margin: 2px 0 6px; gap: 6px; }
+.tb-step { width: 28px; height: 28px; font-size: 16px; }
+.tb-line output { font-size: 13px; min-width: 26px; }
+.tb-chips { gap: 4px; }
+.tb-chips button, .tb-chips.big button { padding: 3px 9px; font-size: 12px; }
+.tbar .swatches { gap: 5px; margin: 2px 0 4px; }
+.tbar .sw { width: 24px; height: 24px; font-size: 13px; border-width: 1.5px; }
+.tbar .sw.none { font-size: 14px; }
+.tbar .hint-text { font-size: 11px; margin: 4px 0 0; }
+/* اللوحة لا تتجاوز عرض صف الأيقونات: العناصر تلتف أو تُمرَّر أفقياً */
+.tb-panel { width: 0; min-width: 100%; box-sizing: border-box; }
+.tbar .swatches { flex-wrap: wrap; }
