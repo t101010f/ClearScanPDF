@@ -1,0 +1,210 @@
+// شريط تنسيق النص العائم: صغير، يُسحب لأي مكان، وكل أداة تفتح خياراتها وحدها
+import { $, $$, h, esc } from "../ui.js";
+import { Imaging } from "../imaging.js";
+
+export const TEXT_PX = 96;             // دقة رسم النص
+export const PAGE_PT = 842;            // ارتفاع صفحة A4 بالنقاط: حجم الخط نسبةً لارتفاع الصفحة
+
+export const FONTS = [
+  ["Cairo", "القاهرة"], ["Tajawal", "تجوّل"], ["Amiri", "أميري"], ["Markazi Text", "مركزي"],
+  ["Reem Kufi", "ريم كوفي"], ["Aref Ruqaa", "رقعة"], ["Lalezar", "لاله‌زار"],
+];
+const NO_BOLD = new Set(["Lalezar"]);
+const COLORS = ["#000000", "#ffffff", "#1a3fbf", "#d32f2f", "#2e7d32", "#ff9800", "#9c27b0", "#795548", "#607d8b", "#00838f", "#c2185b", "#fbc02d"];
+const BGS = ["none", "#ffffff", "#fff176", "#a5d6a7", "#90caf9", "#f48fb1", "#ffcc80", "#000000"];
+const SIZES = [12, 16, 20, 24, 32, 40, 56, 72];
+
+const KEY = "tscanner-textstyle";
+export function defaultTextStyle() {
+  const d = { font: "Cairo", size: 24, color: "#000000", bold: true, italic: false, underline: false, bg: "none", bgAlpha: 0.85, frame: false, align: "center" };
+  try { return { ...d, ...JSON.parse(localStorage.getItem(KEY) || "{}"), text: "" }; } catch (_) { return { ...d, text: "" }; }
+}
+export function rememberTextStyle(st) {
+  const { text, ...rest } = st;
+  try { localStorage.setItem(KEY, JSON.stringify(rest)); } catch (_) {}
+}
+
+const hasArabic = (t) => /[؀-ۿ]/.test(t);
+const fontCss = (st, px = TEXT_PX) => `${st.italic ? "italic " : ""}${st.bold && !NO_BOLD.has(st.font) ? 700 : 400} ${px}px "${st.font}", Cairo, sans-serif`;
+
+function roundRect(x, l, t, w, h, r) {
+  x.beginPath(); x.moveTo(l + r, t); x.arcTo(l + w, t, l + w, t + h, r); x.arcTo(l + w, t + h, l, t + h, r);
+  x.arcTo(l, t + h, l, t, r); x.arcTo(l, t, l + w, t, r); x.closePath();
+}
+
+/** يرسم النص صورةً شفافة الخلفية بالتنسيق المختار */
+export async function renderText(st) {
+  try { await document.fonts.load(fontCss(st), st.text || "نص"); } catch (_) {}
+  const lines = (st.text || " ").split(/\n/);
+  const m = document.createElement("canvas").getContext("2d");
+  m.font = fontCss(st);
+  const hasBox = st.bg !== "none" || st.frame;
+  const pad = hasBox ? 28 : 10, lh = TEXT_PX * 1.5;
+  const widths = lines.map((l) => m.measureText(l).width);
+  const w = Math.ceil(Math.max(...widths, 10) + pad * 2 + (st.italic ? TEXT_PX * 0.2 : 0));
+  const hh = Math.ceil(lines.length * lh + pad * 2 - TEXT_PX * 0.25);
+  const c = Imaging.makeCanvas(w, hh), x = c.getContext("2d");
+  if (st.bg !== "none") { x.globalAlpha = st.bgAlpha ?? 0.85; x.fillStyle = st.bg; roundRect(x, 0, 0, w, hh, 18); x.fill(); x.globalAlpha = 1; }
+  if (st.frame) { x.lineWidth = 6; x.strokeStyle = st.color; roundRect(x, 3, 3, w - 6, hh - 6, 16); x.stroke(); }
+  x.font = fontCss(st); x.fillStyle = st.color; x.textBaseline = "top";
+  lines.forEach((l, i) => {
+    const rtl = hasArabic(l);
+    x.direction = rtl ? "rtl" : "ltr";
+    const align = st.align === "center" ? "center" : st.align;      // right / left / center
+    x.textAlign = align;
+    const ax = align === "center" ? w / 2 : align === "right" ? w - pad : pad;
+    const y = pad + i * lh - TEXT_PX * 0.08;
+    x.fillText(l, ax, y);
+    if (st.underline) {
+      const lw = widths[i], sx = align === "center" ? w / 2 - lw / 2 : align === "right" ? w - pad - lw : pad;
+      x.fillRect(sx, y + TEXT_PX * 1.12, lw, Math.max(4, TEXT_PX * 0.06));
+    }
+  });
+  return c;
+}
+
+/**
+ * ينشئ الشريط العائم داخل container.
+ * hooks: { onChange(patch, live) — تغيير التنسيق، onEdit() — تعديل نص الجملة }
+ */
+export function createTextBar(container, hooks) {
+  const bar = h(`<div class="tbar" data-nozoom hidden>
+    <div class="tb-row">
+      <span class="tb-grip" title="اسحب لتحريك الشريط">⠿</span>
+      <button data-tb="font" title="نوع الخط"><span class="tb-font">Aa</span></button>
+      <button data-tb="size" title="حجم الخط"><span class="tb-size">24</span></button>
+      <button data-tb="color" title="لون الخط"><span class="tb-dot"></span></button>
+      <button data-tb="weight" title="سمك ونمط الخط"><b>B</b></button>
+      <button data-tb="bg" title="خلفية الخط"><span class="tb-bgic">A</span></button>
+      <button data-tb="align" title="المحاذاة"><span class="tb-align">≡</span></button>
+      <button data-tb="edit" title="تعديل النص">✏️</button>
+      <button data-tb="min" class="tb-min" title="تصغير الشريط">‹</button>
+    </div>
+    <div class="tb-panel" hidden></div>
+  </div>`);
+  container.appendChild(bar);
+  const panel = $(".tb-panel", bar);
+  let st = null, open = null;
+
+  /* ---------- السحب ---------- */
+  const POS = "tscanner-tbar-pos";
+  function place(x, y) {
+    const cw = container.clientWidth, ch = container.clientHeight, bw = bar.offsetWidth, bh = $(".tb-row", bar).offsetHeight;
+    x = Math.max(4, Math.min(cw - bw - 4, x)); y = Math.max(4, Math.min(ch - bh - 4, y));
+    bar.style.left = x + "px"; bar.style.top = y + "px";
+    // اللوحة تفتح للأسفل، أو للأعلى إذا لم يكن هناك مكان
+    bar.classList.toggle("up", y + bh + 230 > ch && y > 230);
+    return { x, y };
+  }
+  function restore() {
+    let p = null; try { p = JSON.parse(localStorage.getItem(POS)); } catch (_) {}
+    const cw = container.clientWidth;
+    if (p) place(p.x * cw, p.y); else place((cw - bar.offsetWidth) / 2, 70);
+  }
+  const grip = $(".tb-grip", bar);
+  grip.addEventListener("pointerdown", (e) => {
+    e.preventDefault(); e.stopPropagation();
+    grip.setPointerCapture(e.pointerId);
+    const r0 = bar.getBoundingClientRect(), cr = container.getBoundingClientRect(), dx = e.clientX - r0.left, dy = e.clientY - r0.top;
+    const move = (ev) => { const p = place(ev.clientX - cr.left - dx, ev.clientY - cr.top - dy); bar._pos = p; };
+    const up = () => {
+      grip.removeEventListener("pointermove", move); grip.removeEventListener("pointerup", up);
+      if (bar._pos) try { localStorage.setItem(POS, JSON.stringify({ x: bar._pos.x / container.clientWidth, y: bar._pos.y })); } catch (_) {}
+    };
+    grip.addEventListener("pointermove", move); grip.addEventListener("pointerup", up);
+  });
+  // لا تصل لمسات الشريط إلى الصفحة تحته
+  ["pointerdown", "pointermove", "pointerup", "wheel", "dblclick"].forEach((t) => bar.addEventListener(t, (e) => e.stopPropagation()));
+
+  /* ---------- اللوحات ---------- */
+  const swatches = (list, cur, attr) => list.map((c) => c === "none"
+    ? `<button class="sw none${cur === "none" ? " on" : ""}" data-${attr}="none" title="بدون">⦸</button>`
+    : `<button class="sw${String(cur).toLowerCase() === c ? " on" : ""}" data-${attr}="${c}" style="background:${c}"></button>`).join("");
+
+  function renderPanel() {
+    $$(".tb-row [data-tb]", bar).forEach((b) => b.classList.toggle("on", b.dataset.tb === open));
+    if (!open) { panel.hidden = true; return; }
+    panel.hidden = false;
+    let html = "";
+    if (open === "font") html = `<div class="tb-title">نوع الخط</div><div class="tb-fonts">${FONTS.map(([f, l]) =>
+      `<button class="${st.font === f ? "on" : ""}" data-font="${esc(f)}" style="font-family:'${f}',Cairo"><span>${esc(l)}</span><small>${esc(f)}</small></button>`).join("")}</div>`;
+    if (open === "size") html = `<div class="tb-title">حجم الخط</div>
+      <div class="tb-line"><button class="tb-step" data-step="-2">−</button><input type="range" min="6" max="144" step="1" value="${Math.round(st.size)}" data-tp="size"><button class="tb-step" data-step="2">+</button><output>${Math.round(st.size)}</output></div>
+      <div class="tb-chips">${SIZES.map((s) => `<button class="${Math.round(st.size) === s ? "on" : ""}" data-size="${s}">${s}</button>`).join("")}</div>`;
+    if (open === "color") html = `<div class="tb-title">لون الخط</div><div class="swatches">${swatches(COLORS, st.color, "color")}
+      <label class="sw custom" title="لون مخصص">🎨<input type="color" data-tp="color" value="${st.color}"></label></div>`;
+    if (open === "weight") html = `<div class="tb-title">سمك ونمط الخط</div><div class="tb-chips big">
+      <button class="${!st.bold ? "on" : ""}" data-set="bold:false">عادي</button>
+      <button class="${st.bold ? "on" : ""}" data-set="bold:true" style="font-weight:800"${NO_BOLD.has(st.font) ? " disabled" : ""}>عريض</button>
+      <button class="${st.italic ? "on" : ""}" data-toggle="italic" style="font-style:italic">مائل</button>
+      <button class="${st.underline ? "on" : ""}" data-toggle="underline" style="text-decoration:underline">تسطير</button></div>
+      ${NO_BOLD.has(st.font) ? `<p class="hint-text">هذا الخط عريض بطبيعته</p>` : ""}`;
+    if (open === "bg") html = `<div class="tb-title">خلفية الخط</div><div class="swatches">${swatches(BGS, st.bg, "bg")}
+      <label class="sw custom" title="لون مخصص">🎨<input type="color" data-tp="bg" value="${st.bg === "none" ? "#ffffff" : st.bg}"></label></div>
+      <div class="tb-line"${st.bg === "none" ? " hidden" : ""}><span class="tb-lb">الشفافية</span><input type="range" min="0.15" max="1" step="0.05" value="${st.bgAlpha ?? 0.85}" data-tp="bgAlpha"></div>
+      <div class="tb-chips"><button class="${st.frame ? "on" : ""}" data-toggle="frame">▢ إطار حول النص</button></div>`;
+    if (open === "align") html = `<div class="tb-title">المحاذاة</div><div class="tb-chips big">
+      <button class="${st.align === "right" ? "on" : ""}" data-set="align:right">⇥ يمين</button>
+      <button class="${st.align === "center" ? "on" : ""}" data-set="align:center">≡ وسط</button>
+      <button class="${st.align === "left" ? "on" : ""}" data-set="align:left">⇤ يسار</button></div>`;
+    panel.innerHTML = html;
+  }
+
+  function updateIcons() {
+    if (!st) return;
+    $(".tb-font", bar).style.fontFamily = `'${st.font}', Cairo`;
+    $(".tb-size", bar).textContent = Math.round(st.size);
+    $(".tb-dot", bar).style.background = st.color;
+    $(".tb-bgic", bar).style.background = st.bg === "none" ? "transparent" : st.bg;
+    $(".tb-bgic", bar).style.outline = st.frame ? `2px solid ${st.color}` : "";
+    $(".tb-align", bar).textContent = { right: "⇥", center: "≡", left: "⇤" }[st.align] || "≡";
+  }
+
+  // الصفحة تحفظ خطوة التراجع ثم تطبّق التغيير على النص نفسه
+  function change(patch, live = false) {
+    hooks.onChange(patch, live);
+    updateIcons();
+  }
+
+  bar.addEventListener("click", (e) => {
+    const tb = e.target.closest("[data-tb]")?.dataset.tb;
+    if (tb === "min") { bar.classList.toggle("mini"); open = null; renderPanel(); requestAnimationFrame(() => place(bar.offsetLeft, bar.offsetTop)); return; }
+    if (tb === "edit") { open = null; renderPanel(); hooks.onEdit(); return; }
+    if (tb) {
+      if (bar.classList.contains("mini")) bar.classList.remove("mini");
+      open = open === tb ? null : tb; renderPanel();
+      requestAnimationFrame(() => place(bar.offsetLeft, bar.offsetTop));
+      return;
+    }
+    const t = e.target.closest("button"); if (!t || !st) return;
+    const d = t.dataset;
+    if (d.font) { change({ font: d.font, bold: NO_BOLD.has(d.font) ? false : st.bold }); renderPanel(); }
+    else if (d.size) { change({ size: +d.size }); renderPanel(); }
+    else if (d.step) { change({ size: Math.max(6, Math.min(144, Math.round(st.size) + +d.step)) }); renderPanel(); }
+    else if (d.color) { change({ color: d.color }); renderPanel(); }
+    else if (d.bg) { change({ bg: d.bg }); renderPanel(); }
+    else if (d.set) { const [k, v] = d.set.split(":"); change({ [k]: v === "true" ? true : v === "false" ? false : v }); renderPanel(); }
+    else if (d.toggle) { change({ [d.toggle]: !st[d.toggle] }); renderPanel(); }
+  });
+  bar.addEventListener("input", (e) => {
+    e.stopPropagation();
+    const k = e.target.dataset.tp; if (!k || !st) return;
+    if (k === "size") { const v = +e.target.value; $("output", panel).textContent = v; change({ size: v }, true); }
+    if (k === "color") change({ color: e.target.value }, true);
+    if (k === "bg") change({ bg: e.target.value }, true);
+    if (k === "bgAlpha") change({ bgAlpha: +e.target.value }, true);
+  });
+  bar.addEventListener("change", (e) => { e.stopPropagation(); if (e.target.dataset.tp) hooks.onChange({}, false); });
+
+  return {
+    el: bar,
+    show(style) {
+      const first = bar.hidden;
+      st = style; bar.hidden = false; updateIcons();
+      if (first) { open = null; renderPanel(); requestAnimationFrame(restore); }
+      else if (open === "size") { const o = $("output", panel), i = $('[data-tp="size"]', panel); if (o) o.textContent = Math.round(st.size); if (i) i.value = Math.round(st.size); }
+    },
+    hide() { if (!bar.hidden) { bar.hidden = true; open = null; panel.hidden = true; } },
+    get visible() { return !bar.hidden; },
+  };
+}

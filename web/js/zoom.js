@@ -51,6 +51,7 @@ export function zoomable(stage, target, opts = {}) {
   /* ---------- اللمس والفأرة ---------- */
   const stop = (e) => { e.stopPropagation(); if (e.cancelable) e.preventDefault(); };
   function onDown(e) {
+    if (e.target.closest && e.target.closest("[data-nozoom]")) return;
     pts.set(e.pointerId, local(e.clientX, e.clientY));
     if (pts.size === 2) {
       const [a, b] = [...pts.values()];
@@ -99,6 +100,7 @@ export function zoomable(stage, target, opts = {}) {
   stage.addEventListener("click", (e) => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); } }, true);
 
   stage.addEventListener("wheel", (e) => {
+    if (e.target.closest && e.target.closest("[data-nozoom]")) return;
     e.preventDefault();
     const p = local(e.clientX, e.clientY);
     const k = Math.exp(-(e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY) * 0.0018);

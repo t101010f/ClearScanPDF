@@ -5,6 +5,7 @@ import { listSignatures, saveSignature, deleteSignature } from "../store.js";
 import { uid } from "../db.js";
 import { openCrop } from "./capture.js";
 import { zoomable } from "../zoom.js";
+import { createTextBar, renderText, defaultTextStyle, rememberTextStyle, TEXT_PX as TPX, PAGE_PT } from "./textbar.js";
 
 const COLORS = ["#000000", "#1a3fbf", "#d32f2f", "#2e7d32", "#ffffff", "#ff9800", "#9c27b0", "#ffeb3b"];
 
@@ -98,9 +99,10 @@ export async function openAnnotate(page, onSave) {
     $(".item-bar", el).hidden = !itemMode;
     $(".default-bar", el).hidden = itemMode || mode !== "none";
     if (itemMode) $(".an-edit", el).hidden = placed[selected].kind !== "text";
+    if (itemMode && placed[selected].kind === "text") tbar.show(placed[selected].style); else tbar.hide();
   }
 
-  const snapshot = () => ({ strokes: strokes.slice(), placed: placed.map((p) => ({ ...p })) });
+  const snapshot = () => ({ strokes: strokes.slice(), placed: placed.map((p) => ({ ...p, style: p.style ? { ...p.style } : undefined })) });
   function commit() { undo.push(snapshot()); if (undo.length > 60) undo.shift(); redo.length = 0; }
   function restore(st) { strokes = st.strokes; placed = st.placed; selected = -1; rebuildPen(); draw(); }
 
@@ -144,7 +146,7 @@ export async function openAnnotate(page, onSave) {
       const q = placed[i];
       if (p.x >= q.x && p.x <= q.x + q.w && p.y >= q.y && p.y <= q.y + q.h) {
         const now = Date.now();
-        if (selected === i && q.kind === "text" && now - (lastTap || 0) < 350) { lastTap = 0; editText(i); return; }
+        if (selected === i && q.kind === "text" && now - (lastTap || 0) < 350) { lastTap = 0; editTextOf(i); return; }
         lastTap = now;
         selected = i; commit(); act = { kind: "move", q, dx: p.x - q.x, dy: p.y - q.y }; draw(); return;
       }
@@ -163,7 +165,11 @@ export async function openAnnotate(page, onSave) {
       if (act.st.opacity < 1) rebuildPen();
       draw();
     } else if (act.kind === "move") { act.q.x = p.x - act.dx; act.q.y = p.y - act.dy; draw(); }
-    else if (act.kind === "resize") { act.q.w = Math.max(30, p.x - act.q.x); act.q.h = act.q.w * act.ratio; draw(); }
+    else if (act.kind === "resize") {
+      act.q.w = Math.max(30, p.x - act.q.x); act.q.h = act.q.w * act.ratio;
+      if (act.q.kind === "text" && act.q.style) { const bmp = bitmaps.get(act.q.key); act.q.style.size = (act.q.w / bmp.width) * TPX / H * PAGE_PT; }
+      draw();
+    }
   });
   const up = () => { act = null; };
   cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
@@ -208,53 +214,55 @@ export async function openAnnotate(page, onSave) {
   // حجم خط افتراضي مناسب للصفحة
   const lineH = () => Math.max(24, H / 32);
 
-  async function textDialog(init = { text: "", color: "#000000", bold: true, bg: "none", align: "auto" }) {
-    let st = { ...init };
-    const BGS = [["none", "بدون خلفية"], ["white", "أبيض"], ["yellow", "تظليل أصفر"], ["box", "إطار"]];
+  /** نافذة كتابة الجملة فقط؛ التنسيق من الشريط العائم */
+  async function askText(init = "") {
     const r = await dialog({
-      title: init.text ? "تعديل النص" : "إضافة نص",
-      body: `<textarea class="field-input note-area" dir="auto" placeholder="اكتب أي جملة أو كلمة…" style="min-height:110px">${esc(init.text)}</textarea>
-        <p class="hint-text">اللون</p>
-        <div class="swatches">${COLORS.filter((c) => c !== "#ffeb3b").map((c) => `<button class="sw${c === st.color ? " on" : ""}" data-tc="${c}" style="background:${c}"></button>`).join("")}
-          <label class="sw custom" title="لون مخصص">🎨<input type="color" data-tp="color" value="${st.color}"></label></div>
-        <p class="hint-text">الخلفية</p>
-        <div class="seg seg-sm">${BGS.map(([k, l]) => `<button data-bg="${k}" class="${k === st.bg ? "on" : ""}">${l}</button>`).join("")}</div>
-        <label class="chk" style="margin-top:10px"><input type="checkbox" data-tp="bold" ${st.bold ? "checked" : ""}> خط عريض</label>
-        <div class="text-preview"></div>`,
-      buttons: [{ label: "إلغاء", value: null }, { label: init.text ? "حفظ" : "إضافة", primary: true, action: (b) => { st.text = $("textarea", b).value.trim(); return st.text ? st : false; } }],
-      onMount: (b) => {
-        const prev = () => {
-          const pv = $(".text-preview", b); pv.innerHTML = "";
-          st.text = $("textarea", b).value.trim();
-          if (st.text) { const c = makeTextBitmap(st); c.style.maxWidth = "100%"; c.style.maxHeight = "90px"; pv.appendChild(c); }
-        };
-        $$("[data-tc]", b).forEach((x) => (x.onclick = () => { st.color = x.dataset.tc; $$("[data-tc]", b).forEach((y) => y.classList.toggle("on", y === x)); prev(); }));
-        $$("[data-bg]", b).forEach((x) => (x.onclick = () => { st.bg = x.dataset.bg; $$("[data-bg]", b).forEach((y) => y.classList.toggle("on", y === x)); prev(); }));
-        $('[data-tp="color"]', b).oninput = (e) => { st.color = e.target.value; prev(); };
-        $('[data-tp="bold"]', b).onchange = (e) => { st.bold = e.target.checked; prev(); };
-        $("textarea", b).oninput = prev;
-        setTimeout(() => $("textarea", b).focus(), 60); prev();
-      },
+      title: init ? "تعديل النص" : "إضافة نص",
+      body: `<textarea class="field-input note-area" dir="auto" placeholder="اكتب أي جملة أو كلمة…" style="min-height:110px">${esc(init)}</textarea>
+        <p class="hint-text">بعد الإضافة استخدم شريط التنسيق العائم لتغيير نوع الخط وحجمه ولونه وسمكه وخلفيته.</p>`,
+      buttons: [{ label: "إلغاء", value: null }, { label: init ? "حفظ" : "إضافة", primary: true, action: (b) => $("textarea", b).value.trim() || false }],
+      onMount: (b) => setTimeout(() => $("textarea", b).focus(), 60),
     });
     return r || null;
   }
+  // حجم الخط بالنقاط نسبةً لارتفاع الصفحة
+  const textScale = (st) => (st.size / PAGE_PT * H) / TPX;
 
   async function addText() {
-    const st = await textDialog();
-    if (!st) return;
-    const bmp = makeTextBitmap(st);
-    placeBitmap(bmp, "text", bmp.width * (lineH() / TEXT_PX), { style: st });
+    const text = await askText();
+    if (!text) return;
+    const st = { ...defaultTextStyle(), text };
+    const bmp = await renderText(st);
+    placeBitmap(bmp, "text", bmp.width * textScale(st), { style: st });
   }
-  async function editText(i) {
-    const it = placed[i];
-    const st = await textDialog(it.style);
-    if (!st) return;
-    commit();
-    const bmp = makeTextBitmap(st), k = it.w / bitmaps.get(it.key).width;
+  /** يعيد رسم النص بعد تغيير تنسيقه مع إبقاء مركزه في مكانه */
+  async function restyle(it) {
+    const my = (it._seq = (it._seq || 0) + 1);
+    const bmp = await renderText(it.style);
+    if (my !== it._seq) return;
     const key = uid(); bitmaps.set(key, bmp);
-    const w = Math.min(W * 0.95, bmp.width * k), hh = w * bmp.height / bmp.width;
-    placed = placed.map((p, j) => (j === i ? { ...p, key, style: st, w, h: hh } : p));
-    selected = i; draw();
+    const cx = it.x + it.w / 2, cy = it.y + it.h / 2;
+    const w = bmp.width * textScale(it.style), hh = w * bmp.height / bmp.width;
+    Object.assign(it, { key, w, h: hh, x: cx - w / 2, y: cy - hh / 2 });
+    draw();
+  }
+  async function editTextOf(i) {
+    const it = placed[i]; if (!it || it.kind !== "text") return;
+    const v = await askText(it.style.text);
+    if (!v) return;
+    commit();
+    const cur = placed[i]; cur.style.text = v; selected = i;
+    await restyle(cur);
+  }
+  let liveOn = false;
+  function onTextStyle(patch, live) {
+    if (selected < 0 || placed[selected].kind !== "text") return;
+    if (!Object.keys(patch).length) { liveOn = false; return; }      // انتهى سحب شريط
+    if (!live || !liveOn) { commit(); liveOn = live; }
+    const it = placed[selected];
+    Object.assign(it.style, patch);
+    rememberTextStyle(it.style);
+    restyle(it);
   }
 
   async function addIcon() {
@@ -338,7 +346,7 @@ export async function openAnnotate(page, onSave) {
     else if (a === "addtext") addText();
     else if (a === "addicon") addIcon();
     else if (a === "addimage") addImage();
-    else if (a === "edititem" && selected >= 0 && placed[selected].kind === "text") editText(selected);
+    else if (a === "edititem" && selected >= 0 && placed[selected].kind === "text") editTextOf(selected);
     else if (a === "deselect") { selected = -1; draw(); }
     else if (a === "dupitem" && selected >= 0) {
       commit(); const q = placed[selected];
@@ -368,6 +376,7 @@ export async function openAnnotate(page, onSave) {
   });
 
   let dirtyGuard = true;
+  const tbar = createTextBar($(".an-stage", el), { onChange: onTextStyle, onEdit: () => editTextOf(selected) });
   const zoom = zoomable($(".an-stage", el), cv, {
     panOne: (e) => mode === "none" && hitSig(e) < 0, dbl: false, host: $(".zhost", el),
     onGestureStart: cancelAct, onChange: () => requestAnimationFrame(draw),
@@ -433,26 +442,6 @@ const SYMBOLS = ["✓", "✔", "✗", "✘", "★", "☆", "●", "○", "■", 
 const EMOJIS = ["✅", "❌", "⭐", "📌", "❗", "❓", "👍", "👎", "✋", "🔴", "🟢", "🔵", "📎", "📅", "☎️", "✉️"];
 const STAMPS = ["تمت الموافقة", "مرفوض", "عاجل", "سري", "تم الاستلام", "مدفوع", "نسخة طبق الأصل", "للاطلاع", "مراجعة", "APPROVED", "PAID", "COPY"];
 const hasArabic = (t) => /[\u0600-\u06FF]/.test(t);
-
-function makeTextBitmap(st) {
-  const lines = st.text.split(/\n/);
-  const m = document.createElement("canvas").getContext("2d");
-  const font = `${st.bold ? 700 : 400} ${TEXT_PX}px Cairo, sans-serif`;
-  m.font = font;
-  const pad = st.bg === "none" ? 8 : 28, lh = TEXT_PX * 1.45;
-  const w = Math.ceil(Math.max(...lines.map((l) => m.measureText(l).width), 10) + pad * 2);
-  const hh = Math.ceil(lines.length * lh + pad * 2 - TEXT_PX * 0.3);
-  const c = Imaging.makeCanvas(w, hh), x = c.getContext("2d");
-  if (st.bg === "white" || st.bg === "yellow") { x.fillStyle = st.bg === "white" ? "#ffffff" : "rgba(255,235,59,.75)"; roundRect(x, 0, 0, w, hh, 18); x.fill(); }
-  if (st.bg === "box") { x.lineWidth = 6; x.strokeStyle = st.color; roundRect(x, 3, 3, w - 6, hh - 6, 16); x.stroke(); }
-  x.font = font; x.fillStyle = st.color; x.textBaseline = "top";
-  lines.forEach((l, i) => {
-    const rtl = hasArabic(l);
-    x.direction = rtl ? "rtl" : "ltr"; x.textAlign = "center";
-    x.fillText(l, w / 2, pad + i * lh - TEXT_PX * 0.12);
-  });
-  return c;
-}
 
 function makeGlyphBitmap(g, color) {
   const size = 220, c = Imaging.makeCanvas(size, size), x = c.getContext("2d");

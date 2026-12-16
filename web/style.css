@@ -334,3 +334,39 @@ input, textarea { font: inherit; }
 @media (max-width: 440px) { .annot .topbar h1 { display: none; } .annot .topbar .zhost { margin-inline-end: auto; } }
 .toolrow.compact { justify-content: stretch; gap: 2px; overflow: visible; }
 .toolrow.compact .tool { flex: 1 1 0; min-width: 0; line-height: 1.3; text-align: center; }
+
+/* ---------- شريط تنسيق النص العائم ---------- */
+.tbar { position: absolute; z-index: 6; background: rgba(28,28,28,.96); color: #fff; border-radius: 16px; box-shadow: 0 8px 28px #000b; border: 1px solid #ffffff1f; max-width: calc(100% - 8px); display: flex; flex-direction: column; }
+.tbar.up { flex-direction: column-reverse; }
+.tb-row { display: flex; align-items: center; gap: 1px; padding: 3px; direction: rtl; }
+.tb-row button { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; font-size: 17px; color: #fff; flex-shrink: 0; }
+.tb-row button.on { background: var(--accent); }
+.tb-row button:active { background: #fff2; }
+.tb-grip { width: 22px; height: 36px; display: grid; place-items: center; color: #aaa; cursor: grab; touch-action: none; font-size: 18px; flex-shrink: 0; }
+.tb-font { font-size: 18px; font-weight: 700; }
+.tb-size { font-size: 14px; font-weight: 800; min-width: 22px; text-align: center; }
+.tb-dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #fff; }
+.tb-bgic { width: 22px; height: 22px; border-radius: 5px; display: grid; place-items: center; font-weight: 800; font-size: 15px; border: 1px dashed #fff8; }
+.tb-min { color: #aaa !important; }
+.tbar.mini .tb-row button:not([data-tb="font"]):not(.tb-min) { display: none; }
+.tbar.mini .tb-min { transform: scaleX(-1); }
+.tb-panel { padding: 8px 10px 10px; border-top: 1px solid #ffffff1a; width: min(300px, calc(100vw - 24px)); max-height: 46vh; overflow-y: auto; }
+.tbar.up .tb-panel { border-top: 0; border-bottom: 1px solid #ffffff1a; }
+.tb-title { font-size: 12.5px; color: #bbb; margin-bottom: 6px; font-weight: 700; }
+.tb-fonts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.tb-fonts button { background: #ffffff12; border-radius: 10px; padding: 6px 8px; text-align: center; color: #fff; display: flex; flex-direction: column; border: 2px solid transparent; }
+.tb-fonts button span { font-size: 20px; line-height: 1.5; }
+.tb-fonts button small { font-family: system-ui, sans-serif; font-size: 10px; color: #aaa; }
+.tb-fonts button.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.tb-line { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; }
+.tb-line input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); }
+.tb-line output { min-width: 30px; text-align: center; font-weight: 800; }
+.tb-lb { font-size: 13px; color: #bbb; }
+.tb-step { width: 32px; height: 32px; border-radius: 50%; background: #ffffff18; font-size: 18px; color: #fff; flex-shrink: 0; }
+.tb-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.tb-chips button { padding: 5px 11px; border-radius: 99px; background: #ffffff14; color: #fff; font-size: 13px; font-weight: 700; }
+.tb-chips.big button { padding: 8px 14px; font-size: 15px; }
+.tb-chips button.on { background: var(--accent); }
+.tbar .swatches { gap: 7px; }
+.tbar .sw { width: 30px; height: 30px; border-color: #fff4; }
+.tbar .sw.none { background: transparent; color: #ccc; font-size: 18px; }
