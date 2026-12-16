@@ -5,6 +5,7 @@ import { settings, setSetting, usesInAppCamera, longEdge } from "../settings.js"
 import { createDoc, addPages, getPages } from "../store.js";
 import { pageJpegs } from "../export.js";
 import { downloadBlob } from "../ui.js";
+import { zoomable } from "../zoom.js";
 
 const MODES = [["ORIGINAL", "الأصلي"], ["LIGHTEN", "صورة"], ["DOCUMENT", "وثيقة"], ["DOCUMENT_STRONG", "واضح"]];
 
@@ -224,6 +225,7 @@ export function openCrop(item, opts) {
     view = { s, w: c.width * s, h: c.height * s, dpr };
     cv.style.width = view.w + "px"; cv.style.height = view.h + "px";
     cv.width = Math.round(view.w * dpr); cv.height = Math.round(view.h * dpr);
+    if (typeof zoom !== "undefined") zoom.reset();
     draw();
   }
   function draw() {
@@ -242,7 +244,10 @@ export function openCrop(item, opts) {
       ctx.fillStyle = "rgba(255,255,255,.3)"; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = acc; ctx.stroke();
     });
   }
-  const pt = (e) => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / view.s, y: (e.clientY - r.top) / view.s }; };
+  // الإحداثيات من حجم العنصر الفعلي على الشاشة (يعمل مع التكبير)
+  const pt = (e) => { const r = cv.getBoundingClientRect(), k = item.canvas.width / r.width; return { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k }; };
+  const screenK = () => cv.getBoundingClientRect().width / item.canvas.width;
+  const hit = (e) => { const p = pt(e); let best = -1, bd = 34 / screenK(); item.quad.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; best = i; } }); return best; };
   function showLoupe(p, cx) {
     const size = loupe.width, reg = size / 3;
     lctx.fillStyle = "#000"; lctx.fillRect(0, 0, size, size);
@@ -253,8 +258,7 @@ export function openCrop(item, opts) {
     loupe.style.left = left ? "12px" : "auto"; loupe.style.right = left ? "auto" : "12px"; loupe.hidden = false;
   }
   cv.addEventListener("pointerdown", (e) => {
-    const p = pt(e); let best = -1, bd = 48 / view.s;
-    item.quad.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; best = i; } });
+    const best = hit(e);
     if (best < 0) return;
     drag = best; cv.setPointerCapture(e.pointerId); draw(); showLoupe(item.quad[best], e.clientX); e.preventDefault();
   });
@@ -266,6 +270,7 @@ export function openCrop(item, opts) {
   });
   const end = () => { if (drag < 0) return; drag = -1; loupe.hidden = true; draw(); };
   cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
+  const zoom = zoomable($(".crop-stage", el), cv, { panOne: (e) => hit(e) < 0, onGestureStart: end, dbl: true });
   const onResize = () => layout();
   window.addEventListener("resize", onResize);
 
@@ -312,8 +317,9 @@ function openFilter(item, opts) {
     <div class="chips">${MODES.map(([k, l]) => `<button class="chip" data-mode="${k}">${l}</button>`).join("")}</div>
     <footer class="bottombar"><button class="btn primary big wide" data-a="ok">✓ تأكيد</button></footer>
   </section>`);
-  let warped = Imaging.scaleToMax(Imaging.warp(item.canvas, item.quad), 1400);
+  let warped = Imaging.scaleToMax(Imaging.warp(item.canvas, item.quad), 2000);
   let url = null, seq = 0;
+  const zoom = zoomable($(".stage", el), $(".preview", el));
   async function render() {
     const my = ++seq;
     $(".busy-local", el).hidden = false;
@@ -335,12 +341,12 @@ function openFilter(item, opts) {
     if (mode) { item.mode = mode; render(); return; }
     if (a === "back") back();
     else if (a === "color") { item.colored = !item.colored; render(); }
-    else if (a === "rotl") { item.rot = (item.rot + 3) % 4; render(); }
-    else if (a === "rotr") { item.rot = (item.rot + 1) % 4; render(); }
+    else if (a === "rotl") { item.rot = (item.rot + 3) % 4; zoom.reset(); render(); }
+    else if (a === "rotr") { item.rot = (item.rot + 1) % 4; zoom.reset(); render(); }
     else if (a === "reset") { item.mode = "ORIGINAL"; item.colored = true; item.brightness = 0; item.contrast = 1; render(); }
     else if (a === "adjust") adjustDialog(item, render);
     else if (a === "crop") {
-      openCrop(item, { onConfirm: () => { warped = Imaging.scaleToMax(Imaging.warp(item.canvas, item.quad), 1400); back(); } });
+      openCrop(item, { onConfirm: () => { warped = Imaging.scaleToMax(Imaging.warp(item.canvas, item.quad), 2000); zoom.reset(); back(); } });
     }
     else if (a === "ok") opts.onConfirm();
   });

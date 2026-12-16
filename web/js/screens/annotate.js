@@ -3,6 +3,7 @@ import { $, $$, h, push, back, toast, busy, menu, confirmDlg, pickFiles } from "
 import { Imaging } from "../imaging.js";
 import { listSignatures, saveSignature, deleteSignature } from "../store.js";
 import { openCrop } from "./capture.js";
+import { zoomable } from "../zoom.js";
 
 const COLORS = ["#000000", "#1a3fbf", "#d32f2f", "#2e7d32", "#ffffff", "#ff9800", "#9c27b0", "#ffeb3b"];
 
@@ -78,14 +79,32 @@ export async function openAnnotate(page, onSave) {
     });
     const del = $(".an-del", el);
     del.hidden = selected < 0;
-    if (selected >= 0) { const p = placed[selected]; del.style.top = Math.max(0, p.y * s - 44) + cv.offsetTop + "px"; del.style.left = p.x * s + cv.offsetLeft + "px"; }
+    if (selected >= 0) {
+      const p = placed[selected], r = cv.getBoundingClientRect(), sr = $(".an-stage", el).getBoundingClientRect(), k = r.width / W;
+      del.style.top = Math.max(4, r.top - sr.top + p.y * k - 44) + "px";
+      del.style.left = Math.min(sr.width - 120, Math.max(4, r.left - sr.left + p.x * k)) + "px";
+    }
   }
 
   const snapshot = () => ({ strokes: strokes.slice(), placed: placed.map((p) => ({ ...p })) });
   function commit() { undo.push(snapshot()); if (undo.length > 60) undo.shift(); redo.length = 0; }
   function restore(st) { strokes = st.strokes; placed = st.placed; selected = -1; rebuildPen(); draw(); }
 
-  const pt = (e) => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / view.s, y: (e.clientY - r.top) / view.s }; };
+  // الإحداثيات من حجم العنصر الفعلي على الشاشة (يعمل مع التكبير)
+  const pt = (e) => { const r = cv.getBoundingClientRect(), k = W / r.width; return { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k }; };
+  const screenK = () => cv.getBoundingClientRect().width / W;
+  function hitSig(e) {
+    const p = pt(e);
+    if (selected >= 0) { const q = placed[selected]; if (Math.hypot(p.x - (q.x + q.w), p.y - (q.y + q.h)) < 30 / screenK()) return selected; }
+    for (let i = placed.length - 1; i >= 0; i--) { const q = placed[i]; if (p.x >= q.x && p.x <= q.x + q.w && p.y >= q.y && p.y <= q.y + q.h) return i; }
+    return -1;
+  }
+  /** إلغاء ما بدأه الإصبع الأول عند القرص بإصبعين */
+  function cancelAct() {
+    if (!act) return;
+    if (undo.length) restore(undo.pop());
+    act = null;
+  }
 
   let act = null;
   cv.addEventListener("pointerdown", (e) => {
@@ -103,10 +122,9 @@ export async function openAnnotate(page, onSave) {
       strokes = [...strokes, st]; act = { kind: "draw", st }; drawStroke(pctx, st); draw(); return;
     }
     // توقيع: تغيير الحجم أو التحريك أو التحديد
-    const s = view.s;
     if (selected >= 0) {
       const q = placed[selected];
-      if (Math.hypot(p.x - (q.x + q.w), p.y - (q.y + q.h)) < 30 / s) { commit(); act = { kind: "resize", q, ratio: q.h / q.w }; return; }
+      if (Math.hypot(p.x - (q.x + q.w), p.y - (q.y + q.h)) < 30 / screenK()) { commit(); act = { kind: "resize", q, ratio: q.h / q.w }; return; }
     }
     for (let i = placed.length - 1; i >= 0; i--) {
       const q = placed[i];
@@ -219,7 +237,11 @@ export async function openAnnotate(page, onSave) {
   });
 
   let dirtyGuard = true;
-  const onResize = () => layout();
+  const zoom = zoomable($(".an-stage", el), cv, {
+    panOne: (e) => mode === "none" && hitSig(e) < 0, dbl: false,
+    onGestureStart: cancelAct, onChange: () => requestAnimationFrame(draw),
+  });
+  const onResize = () => { zoom.reset(); layout(); };
   window.addEventListener("resize", onResize);
   push({
     el, onShow: () => { requestAnimationFrame(layout); loadSigs(); },

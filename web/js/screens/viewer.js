@@ -10,6 +10,7 @@ import { openExport } from "./exportscreen.js";
 import { renameDocDlg, emailDoc, printDoc, saveToGallery } from "../actions.js";
 import { recognize, ensureTranslator, translatePage, modelState } from "../ocr.js";
 import { Imaging } from "../imaging.js";
+import { zoomable } from "../zoom.js";
 
 export async function openViewer(docId, startIndex = 0) {
   let doc = await getDoc(docId);
@@ -25,8 +26,17 @@ export async function openViewer(docId, startIndex = 0) {
       <button class="icon-btn" data-a="sign" aria-label="إضافة توقيع">✍️</button>
       <button class="icon-btn" data-a="opts" aria-label="خيارات">⋮</button>
     </header>
-    <div class="pager"></div>
-    <p class="v-indicator"></p>
+    <div class="pager"><div class="track"></div></div>
+    <div class="v-nav">
+      <button class="icon-btn" data-a="prev" aria-label="الصفحة السابقة">›</button>
+      <span class="v-indicator"></span>
+      <button class="icon-btn" data-a="next" aria-label="الصفحة التالية">‹</button>
+      <span class="v-sep"></span>
+      <button class="icon-btn" data-a="zout" aria-label="تصغير">−</button>
+      <span class="v-zoom">100%</span>
+      <button class="icon-btn" data-a="zin" aria-label="تكبير">+</button>
+      <button class="icon-btn" data-a="zfit" aria-label="ملاءمة الشاشة">⤢</button>
+    </div>
     <footer class="actionbar">
       <button data-a="note"><span>📝</span>ملاحظة</button>
       <button data-a="ocr"><span>🔤</span>متحسس النص</button>
@@ -35,37 +45,77 @@ export async function openViewer(docId, startIndex = 0) {
       <button data-a="more"><span>⋯</span>المزيد</button>
     </footer>
   </section>`);
-  const pager = $(".pager", el);
+  const pager = $(".pager", el), track = $(".track", el);
+  let zooms = [];
 
   async function load(keepIdx = true) {
     doc = await getDoc(docId);
     pages = await getPages(docId);
     urls.forEach(URL.revokeObjectURL); urls.length = 0;
-    pager.innerHTML = "";
+    track.innerHTML = ""; zooms = [];
     $(".v-title", el).textContent = doc.title;
-    if (!pages.length) pager.appendChild(h(`<p class="empty-note">لا توجد صفحات في هذا المستند</p>`));
+    if (!pages.length) track.appendChild(h(`<p class="empty-note">لا توجد صفحات في هذا المستند</p>`));
     pages.forEach((p, i) => {
       const u = URL.createObjectURL(p.image); urls.push(u);
-      pager.appendChild(h(`<div class="pg" data-i="${i}"><img src="${u}" alt="صفحة ${i + 1}" draggable="false"></div>`));
+      const pg = h(`<div class="pg" data-i="${i}"><img src="${u}" alt="صفحة ${i + 1}" draggable="false"></div>`);
+      track.appendChild(pg);
+      zooms.push(zoomable(pg, $("img", pg), { controls: false, isCurrent: () => i === idx, onChange: (z) => { if (i === idx) zoomLabel(z); } }));
     });
     idx = keepIdx ? Math.min(idx, Math.max(0, pages.length - 1)) : 0;
-    requestAnimationFrame(() => { scrollTo(idx, false); indicator(); });
+    go(idx, false);
   }
-  function scrollTo(i, smooth = true) {
-    const pg = pager.children[i]; if (!pg) return;
-    pager.scrollTo({ left: pg.offsetLeft - (pager.clientWidth - pg.clientWidth) / 2, behavior: smooth ? "smooth" : "auto" });
+  function zoomLabel(z) { $(".v-zoom", el).textContent = Math.round(z * 100) + "%"; }
+  /** الانتقال لصفحة (الصفحة التالية على اليسار كما في الكتب العربية) */
+  function go(i, animate = true) {
+    if (!pages.length) { indicator(); return; }
+    i = Math.max(0, Math.min(pages.length - 1, i));
+    if (i !== idx && zooms[idx]) zooms[idx].reset();
+    idx = i;
+    track.style.transition = animate ? "transform .25s ease-out" : "none";
+    track.style.transform = `translateX(${idx * 100}%)`;
+    indicator(); zoomLabel(zooms[idx] ? zooms[idx].scale : 1);
   }
   function indicator() {
     $(".v-indicator", el).textContent = pages.length ? `الصفحة ${idx + 1} من ${pages.length}` : "";
+    $('[data-a="prev"]', el).disabled = idx <= 0;
+    $('[data-a="next"]', el).disabled = idx >= pages.length - 1;
   }
-  pager.addEventListener("scroll", () => {
-    const center = pager.scrollLeft + pager.clientWidth / 2;
-    let best = 0, bd = Infinity;
-    Array.from(pager.children).forEach((c, i) => { const d = Math.abs(c.offsetLeft + c.clientWidth / 2 - center); if (d < bd) { bd = d; best = i; } });
-    if (best !== idx) { idx = best; indicator(); }
-  }, { passive: true });
-  // تكبير بالنقر المزدوج
-  pager.addEventListener("dblclick", (e) => { const pg = e.target.closest(".pg"); if (pg) pg.classList.toggle("zoomed"); });
+  // سحب بإصبع واحد لتقليب الصفحات (عندما لا تكون الصفحة مكبّرة)
+  let sw = null;
+  const fingers = new Set();
+  pager.addEventListener("pointerdown", (e) => {
+    fingers.add(e.pointerId);
+    if (fingers.size > 1 || (zooms[idx] && zooms[idx].scale > 1)) { sw = null; track.style.transform = `translateX(${idx * 100}%)`; return; }
+    sw = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, active: false };
+  }, true);
+  pager.addEventListener("pointermove", (e) => {
+    if (!sw || e.pointerId !== sw.id || fingers.size > 1) return;
+    sw.dx = e.clientX - sw.x0;
+    if (!sw.active && Math.abs(sw.dx) > 8 && Math.abs(sw.dx) > Math.abs(e.clientY - sw.y0)) sw.active = true;
+    if (sw.active) {
+      let dx = sw.dx;
+      if ((idx === 0 && dx < 0) || (idx === pages.length - 1 && dx > 0)) dx /= 3; // مقاومة عند الأطراف
+      track.style.transition = "none";
+      track.style.transform = `translateX(calc(${idx * 100}% + ${dx}px))`;
+    }
+  });
+  const endSwipe = (e) => {
+    fingers.delete(e.pointerId);
+    if (!sw || e.pointerId !== sw.id) return;
+    const w = pager.clientWidth;
+    if (sw.active && Math.abs(sw.dx) > Math.min(80, w * 0.18)) go(idx + (sw.dx > 0 ? 1 : -1));
+    else go(idx);
+    sw = null;
+  };
+  pager.addEventListener("pointerup", endSwipe);
+  pager.addEventListener("pointercancel", endSwipe);
+  // أسهم لوحة المفاتيح على الكمبيوتر
+  const onKey = (e) => {
+    if (!el.classList.contains("active") || /INPUT|TEXTAREA/.test(document.activeElement?.tagName) || document.querySelector(".dlg-wrap, .sheet")) return;
+    if (e.key === "ArrowLeft") go(idx + 1); else if (e.key === "ArrowRight") go(idx - 1);
+  };
+  addEventListener("keydown", onKey);
+  addEventListener("resize", () => go(idx, false));
 
   const page = () => pages[idx];
 
@@ -213,6 +263,11 @@ export async function openViewer(docId, startIndex = 0) {
     const a = e.target.closest("[data-a]")?.dataset.a;
     switch (a) {
       case "back": back(); break;
+      case "prev": go(idx - 1); break;
+      case "next": go(idx + 1); break;
+      case "zin": zooms[idx] && zooms[idx].zoomIn(); break;
+      case "zout": zooms[idx] && zooms[idx].zoomOut(); break;
+      case "zfit": zooms[idx] && zooms[idx].reset(true); break;
       case "edit": editPage(); break;
       case "sign": sign(); break;
       case "opts": optionsMenu(); break;
@@ -230,7 +285,7 @@ export async function openViewer(docId, startIndex = 0) {
     }
   });
 
-  push({ el, onShow: () => load(), onClose: () => urls.forEach(URL.revokeObjectURL) });
+  push({ el, onShow: () => load(), onClose: () => { urls.forEach(URL.revokeObjectURL); removeEventListener("keydown", onKey); } });
 }
 
 void pageRecord; void plural;
