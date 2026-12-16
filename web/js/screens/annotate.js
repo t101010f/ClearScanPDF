@@ -528,10 +528,8 @@ export async function openAnnotate(page, onSave) {
     if (!files.length) return;
     busy(true);
     try {
-      let c = Imaging.scaleToMax(await Imaging.loadFile(files[0]), 1600);
+      const c = Imaging.scaleToMax(await Imaging.loadFile(files[0]), 1600);
       busy(false);
-      const cut = await confirmDlg("إزالة الخلفية؟", "يمكن جعل الخلفية الفاتحة شفافة (مناسب للشعارات والأختام الممسوحة).", "إزالة الخلفية", false);
-      if (cut) c = Imaging.extractSignature(c);
       const key0 = uid(); bitmaps.set(key0, c);
       const w0 = W * 0.4, h0 = w0 * c.height / c.width;
       placeBitmap(c, "image", w0, { src: key0, style: { size: h0 / H * PAGE_PT, color: null, weight: 0, opacity: 1 } });
