@@ -1,4 +1,4 @@
-// عارض المستند: الصفحات، القوائم، الملاحظة، متحسس النص
+// عارض المستند: الصفحات، القوائم، متحسس النص
 import { $, $$, h, esc, push, back, toast, busy, menu, dialog, confirmDlg, sheet, plural, fmtSize } from "../ui.js";
 import { getDoc, getPages, deletePage, touch, trashDocs, updatePageImage, createDoc, pageRecord, addPages, forkDoc, contentChanged } from "../store.js";
 import { DB } from "../db.js";
@@ -22,8 +22,7 @@ export async function openViewer(docId, startIndex = 0) {
     <header class="topbar">
       <button class="icon-btn" data-a="back" aria-label="رجوع">→</button>
       <h1 class="v-title"></h1>
-      <button class="icon-btn" data-a="edit" aria-label="قص وتعديل الصفحة" title="قص وتعديل الصفحة"><svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true"><path d="M17 15h2V7c0-1.1-.9-2-2-2H9v2h8v8zM7 17V1H5v4H1v2h4v10c0 1.1.9 2 2 2h10v4h2v-4h4v-2H7z"/></svg></button>
-      <button class="icon-btn" data-a="sign" aria-label="إضافة توقيع">✍️</button>
+      <span class="spacer"></span>
       <button class="icon-btn" data-a="opts" aria-label="خيارات">⋮</button>
     </header>
     <div class="pager"><div class="track"></div></div>
@@ -38,7 +37,8 @@ export async function openViewer(docId, startIndex = 0) {
       <button class="icon-btn" data-a="zfit" aria-label="ملاءمة الشاشة">⤢</button>
     </div>
     <footer class="actionbar">
-      <button data-a="note"><span>📝</span>ملاحظة</button>
+      <button data-a="edit" class="send-btn"><span><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M17 15h2V7c0-1.1-.9-2-2-2H9v2h8v8zM7 17V1H5v4H1v2h4v10c0 1.1.9 2 2 2h10v4h2v-4h4v-2H7z"/></svg></span>قص وتعديل</button>
+      <button data-a="sign"><span>✍️</span>توقيع</button>
       <button data-a="ocr"><span>🔤</span>متحسس النص</button>
       <button data-a="send" class="send-btn"><span>${SEND_ICON}</span>إرسال</button>
     </footer>
@@ -260,15 +260,6 @@ export async function openViewer(docId, startIndex = 0) {
     if (r) { doc.pdfPageSize = size; doc.pdfQuality = q; doc.pdfOrientation = ori; doc.renderPdf = true; await touch(doc); toast("تم حفظ إعداد الصفحة"); sizePapers(); zooms.forEach((z) => z.reset()); }
   }
 
-  async function note() {
-    const r = await dialog({
-      title: "ملاحظة",
-      body: `<textarea class="field-input note-area" placeholder="اكتب ملاحظة لهذا المستند">${esc(doc.note || "")}</textarea>`,
-      buttons: [{ label: "إلغاء", value: null }, { label: "حفظ", primary: true, action: (b) => $("textarea", b).value }],
-    });
-    if (r !== null && r !== undefined) { doc.note = r; await touch(doc); toast("تم حفظ الملاحظة"); }
-  }
-
   async function ocr() {
     const p = page(); if (!p) return;
     const box = h(`<div class="ocr-box"><p class="hint-text">جارٍ التعرف على النص…</p></div>`);
@@ -299,7 +290,6 @@ export async function openViewer(docId, startIndex = 0) {
       case "edit": editPage(); break;
       case "sign": sign(); break;
       case "opts": optionsMenu(); break;
-      case "note": note(); break;
       case "ocr": ocr(); break;
       case "send": pages.length && openSend([doc.id]); break;
     }
