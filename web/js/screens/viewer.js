@@ -1,4 +1,4 @@
-// عارض المستند: الصفحات، القوائم، الملاحظة، متحسس النص، الترجمة
+// عارض المستند: الصفحات، القوائم، الملاحظة، متحسس النص
 import { $, $$, h, esc, push, back, toast, busy, menu, dialog, confirmDlg, sheet, plural, fmtSize } from "../ui.js";
 import { getDoc, getPages, deletePage, touch, trashDocs, updatePageImage, createDoc, pageRecord, addPages, forkDoc, contentChanged } from "../store.js";
 import { DB } from "../db.js";
@@ -8,7 +8,7 @@ import { openReorder } from "./reorder.js";
 import { openAnnotate } from "./annotate.js";
 import { openSend, SEND_ICON } from "./exportscreen.js";
 import { renameDocDlg } from "../actions.js";
-import { recognize, ensureTranslator, translatePage, modelState } from "../ocr.js";
+import { recognize } from "../ocr.js";
 import { Imaging } from "../imaging.js";
 import { zoomable } from "../zoom.js";
 
@@ -40,7 +40,6 @@ export async function openViewer(docId, startIndex = 0) {
     <footer class="actionbar">
       <button data-a="note"><span>📝</span>ملاحظة</button>
       <button data-a="ocr"><span>🔤</span>متحسس النص</button>
-      <button data-a="translate"><span>🌐</span>ترجمة</button>
       <button data-a="send" class="send-btn"><span>${SEND_ICON}</span>إرسال</button>
     </footer>
   </section>`);
@@ -288,56 +287,6 @@ export async function openViewer(docId, startIndex = 0) {
     } catch (e) { console.error(e); box.innerHTML = `<p class="hint-text">تعذّر التعرف على النص</p>`; }
   }
 
-  async function translate() {
-    if (!pages.length) return;
-    let which = null;
-    await menu([
-      { icon: "📄", label: "ترجمة هذه الصفحة", action: () => (which = "page") },
-      { icon: "📚", label: "ترجمة المستند كله", action: () => (which = "all") },
-    ], "ترجمة (من الإنجليزية إلى العربية)");
-    await new Promise((r) => setTimeout(r, 30));
-    if (!which) return;
-    const st = await modelState();
-    if (st.state !== "READY") {
-      const ok = await confirmDlg("تنزيل دعم الترجمة", "نموذج الترجمة العربية غير منزَّل على هذا الجهاز (يلزم اتصال بالإنترنت لمرة واحدة، ثم تعمل الترجمة بدون إنترنت). تنزيله الآن ثم الترجمة؟", "تنزيل وترجمة", false);
-      if (!ok) return;
-    }
-    const list = which === "page" ? [page()] : pages;
-    let stop = false;
-    const prog = h(`<div><p class="t-status">جارٍ التحضير…</p><div class="progress"><div></div></div><p class="hint-text">ابقَ في هذه الشاشة حتى تنتهي الترجمة</p></div>`);
-    const dlgP = dialog({ title: "جارٍ الترجمة", body: prog, buttons: [{ label: "إيقاف", value: true }] }).then(() => (stop = true));
-    const setP = (t, v) => { $(".t-status", prog).textContent = t; $(".progress div", prog).style.width = Math.round(v * 100) + "%"; };
-    try {
-      setP("جارٍ تنزيل نموذج الترجمة…", 0);
-      const tr = await ensureTranslator((v) => setP(`جارٍ تنزيل نموذج الترجمة… ${Math.round(v * 100)}%`, v));
-      const out = []; let translated = 0, skipped = 0;
-      for (let i = 0; i < list.length && !stop; i++) {
-        setP(`الصفحة ${i + 1} من ${list.length}`, i / list.length);
-        const c = await translatePage(list[i].image, tr);
-        if (c) translated++; else skipped++;
-        out.push(c || (await Imaging.blobToCanvas(list[i].image)));
-      }
-      if (stop) return;
-      document.querySelector(".dlg-wrap")?.click();
-      const nd = await createDoc({ title: doc.title + " (مترجم)", folderId: doc.folderId });
-      const items = [];
-      for (const c of out) items.push({ original: await Imaging.toBlob(c, 0.9), quad: Imaging.fullQuad(c), mode: "ORIGINAL", colored: true, rot: 0, result: c });
-      await addPages(nd, items);
-      const go = await dialog({
-        title: "تمت الترجمة",
-        body: `<p>تم إنشاء مستند مترجم فيه ${out.length} صفحة.${skipped ? `<br>ملاحظة: ${skipped} صفحة لم يُعثر فيها على نص إنجليزي ونُسخت كما هي.` : ""}</p>`,
-        buttons: [{ label: "إغلاق", value: false }, { label: "فتح المستند المترجم", value: true, primary: true }],
-      });
-      if (go) openViewer(nd.id);
-      void translated;
-    } catch (e) {
-      console.error(e);
-      document.querySelector(".dlg-wrap")?.click();
-      toast(navigator.onLine ? "تعذّرت الترجمة" : "يلزم الإنترنت لتنزيل نموذج الترجمة أول مرة", 3500);
-    }
-    void dlgP;
-  }
-
   el.addEventListener("click", (e) => {
     const a = e.target.closest("[data-a]")?.dataset.a;
     switch (a) {
@@ -352,7 +301,6 @@ export async function openViewer(docId, startIndex = 0) {
       case "opts": optionsMenu(); break;
       case "note": note(); break;
       case "ocr": ocr(); break;
-      case "translate": translate(); break;
       case "send": pages.length && openSend([doc.id]); break;
     }
   });

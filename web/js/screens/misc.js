@@ -3,7 +3,6 @@ import { $, $$, h, esc, push, back, toast, busy, dialog, confirmDlg, promptDlg, 
 import { settings, setSetting, OPTIONS, ACCENTS } from "../settings.js";
 import { listDocs, restoreDoc, purgeDoc, makeBackup, restoreBackup, stats } from "../store.js";
 import { Folder } from "../export.js";
-import { modelState, ensureTranslator, deleteModel } from "../ocr.js";
 import { applyTheme } from "../theme.js";
 
 /* ================= المهملات ================= */
@@ -108,9 +107,6 @@ export function openSettings() {
       cat("متحسس النص"),
       choice("اللغة", "ocrLanguage", "ocrLanguage"),
 
-      cat("الترجمة"),
-      await translationRow(),
-      h(`<p class="set-note">يلزم الإنترنت للتنزيل فقط. الترجمة نفسها تعمل على الجهاز ولا تُرسل مستنداتك إلى أي جهة.</p>`),
 
       cat("مكان الحفظ"),
       await folderRow(),
@@ -129,28 +125,6 @@ export function openSettings() {
       buttons: [{ label: "إغلاق", value: true }],
       onMount: (b, done) => $$("[data-c]", b).forEach((x) => (x.onclick = () => { setSetting("accentColor", x.dataset.c); applyTheme(); render(); done(true); })),
     });
-  }
-
-  async function translationRow() {
-    const box = h(`<div class="set-row tr-row"><div><span class="st">دعم اللغة العربية للترجمة</span><span class="sv">جارٍ الفحص…</span><div class="progress" hidden><div></div></div></div><button class="btn ghost small" hidden></button></div>`);
-    const sv = $(".sv", box), btn = $("button", box);
-    const st = await modelState();
-    if (st.state === "READY") { sv.textContent = st.engine === "browser" ? "مدمج في المتصفح — يعمل بدون إنترنت" : "منزَّل — يعمل بدون إنترنت"; if (st.engine !== "browser") { btn.hidden = false; btn.textContent = "حذف"; } }
-    else { sv.textContent = st.engine === "browser" ? "غير منزَّل (من مترجم المتصفح)" : "غير منزَّل (نحو 75 ميجابايت)"; btn.hidden = false; btn.textContent = "تنزيل"; }
-    btn.onclick = async () => {
-      if (btn.textContent === "حذف") {
-        if (await confirmDlg("حذف دعم الترجمة؟", "سيُحذف نموذج الترجمة العربية من الجهاز لتوفير المساحة، ويمكنك تنزيله مرة أخرى لاحقاً.")) { await deleteModel(); render(); }
-        return;
-      }
-      btn.hidden = true; sv.textContent = "جارٍ التنزيل…"; $(".progress", box).hidden = false;
-      try {
-        await ensureTranslator((v) => { $(".progress div", box).style.width = Math.round(v * 100) + "%"; sv.textContent = `جارٍ التنزيل… ${Math.round(v * 100)}%`; });
-        toast("تم تنزيل دعم الترجمة"); render();
-      } catch (e) {
-        console.error(e); sv.textContent = navigator.onLine ? "تعذّر التنزيل" : "لا يوجد اتصال بالإنترنت"; btn.hidden = false; btn.textContent = "إعادة المحاولة";
-      }
-    };
-    return box;
   }
 
   async function folderRow() {
@@ -216,7 +190,7 @@ const HELP = [
   ["تحويل الصور إلى PDF", "بعد المسح يُنشأ المستند تلقائياً؛ اضغط «إرسال» في شاشة المستند لمشاركة الملف أو حفظه (في المعرض أو مجلد في الذاكرة) أو طباعته."],
   ["استيراد مستند موجود", "من القائمة الرئيسية اختر ⋮ ثم «استيراد PDF» أو «استيراد الصور» لإضافة ملفات من جهازك."],
   ["التوقيع والكتابة", "من شاشة المستند اضغط ✍️ لإضافة توقيع محفوظ أو رسم توقيع جديد، أو استخدم القلم للكتابة على الصفحة."],
-  ["متحسس النص والترجمة", "اضغط «متحسس النص» لاستخراج النص العربي والإنجليزي من الصفحة ونسخه، و«ترجمة» لترجمة الصفحات الإنجليزية إلى العربية."],
+  ["متحسس النص", "اضغط «متحسس النص» لاستخراج النص العربي والإنجليزي من الصفحة ونسخه أو مشاركته."],
   ["النسخ الاحتياطي", "من القائمة الجانبية اختر «النسخ الاحتياطي/ الاستعادة» لحفظ جميع مستنداتك في ملف واحد على جهازك."],
   ["استعادة مستند من المهملات", "المستندات المحذوفة تبقى في «المهملات» لمدة 30 يوماً قبل حذفها نهائياً؛ يمكنك استعادتها من هناك."],
   ["العمل بدون إنترنت", "بعد فتح الموقع أول مرة يعمل بالكامل بدون إنترنت. لتثبيته كتطبيق اختر «إضافة إلى الشاشة الرئيسية» من قائمة المتصفح."],

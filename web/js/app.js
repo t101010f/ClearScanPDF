@@ -29,3 +29,6 @@ const badge = () => document.documentElement.classList.toggle("offline", !naviga
 addEventListener("online", () => { badge(); });
 addEventListener("offline", () => { badge(); toast("أنت الآن بدون إنترنت — الموقع يعمل بشكل طبيعي"); });
 badge();
+
+// تنظيف: حذف نموذج الترجمة القديم إن كان منزَّلاً (أُزيلت الميزة)
+if ("caches" in self) caches.delete("transformers-cache").catch(() => {});
