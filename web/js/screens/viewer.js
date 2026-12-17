@@ -23,7 +23,7 @@ export async function openViewer(docId, startIndex = 0) {
       <button class="icon-btn" data-a="back" aria-label="رجوع">→</button>
       <h1 class="v-title"></h1>
       <span class="spacer"></span>
-      <button class="icon-btn" data-a="opts" aria-label="خيارات">⋮</button>
+      <button class="icon-btn" data-a="opts" aria-label="خيارات" title="خيارات"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4V2.5h10.5v13"/><path d="M14.5 20.5H5.5V4h11v10"/><path d="M10 7.5h4.5M8 10h6.5M8 12.5h6.5M8 15h4"/><circle cx="17.5" cy="18" r="3.8"/><path d="M17.5 16.2v3.6M15.7 18h3.6"/></svg></button>
     </header>
     <div class="pager"><div class="track"></div></div>
     <div class="v-nav">
