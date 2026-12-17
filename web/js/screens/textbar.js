@@ -96,7 +96,7 @@ export function createTextBar(container, hooks, opts = {}) {
       <button data-tb="edit" title="تعديل النص">✏️</button>
       <button data-tb="crop" title="قص الصورة">✂️</button>
       <button data-tb="eraser" title="ممحاة">🧽</button>
-      <button data-tb="eye" title="التقاط لون من الصورة">💧</button>
+      <button data-tb="eye" title="التقاط لون من الصورة" aria-label="قطارة الألوان"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M9.6 3.2C9.6 1.6 10.6.6 12 .6s2.4 1 2.4 2.6v3.7c0 .5.3.7.7.9.4.1.7.4.7.8v.6H8.2v-.6c0-.4.3-.7.7-.8.4-.2.7-.4.7-.9z"/><rect x="9.2" y="9.8" width="5.6" height="1.1" rx=".4"/><path d="M12 23.4c-.7 0-1.2-.5-1.2-1.2v-1.4l-.4-1V11.6h3.2v8.2l-.4 1v1.4c0 .7-.5 1.2-1.2 1.2zm0-1.1c.1 0 .2-.1.2-.2v-1.5l.4-1v-7.4h-1.2v7.4l.4 1v1.5c0 .1.1.2.2.2z"/><path d="M11.4 15.4c.4-.1.8-.2 1.2-.1v4.3l-.4 1v1.3h-.4v-1.3l-.4-1z"/></svg></button>
       <button data-tb="done" class="tb-done" title="إنهاء القلم">✓</button>
       <button data-tb="min" class="tb-min" title="تصغير الشريط">‹</button>
     </div>
