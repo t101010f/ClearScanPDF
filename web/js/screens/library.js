@@ -4,9 +4,9 @@ import { settings, setSetting, OPTIONS, longEdge } from "../settings.js";
 import { listDocs, sortDocs, listFolders, matches, createFolder, renameFolder, deleteFolder, mergeDocs, blankPageDoc, trashCount, createDoc, addPages, touch } from "../store.js";
 import { startCapture } from "./capture.js";
 import { openViewer } from "./viewer.js";
-import { openExport } from "./exportscreen.js";
+import { openSend, SEND_ICON } from "./exportscreen.js";
 import { openTrash, openSettings, openBackup, openHelp, supportDialog } from "./misc.js";
-import { previewPdf, emailDoc, printDoc, saveToGallery, renameDocDlg, moveDlg, trashDocsAction } from "../actions.js";
+import { previewPdf, renameDocDlg, moveDlg, trashDocsAction } from "../actions.js";
 import { pdfToCanvases } from "../export.js";
 import { Imaging } from "../imaging.js";
 
@@ -40,8 +40,7 @@ export function openLibrary(folder = null) {
     if (selection) {
       bar.innerHTML = `<button class="icon-btn" data-a="endsel" aria-label="إلغاء التحديد">✕</button><h1>${selection.size} محدد</h1><span class="spacer"></span>
         <button class="icon-btn" data-a="selall" aria-label="تحديد الكل">☑️</button>
-        <button class="icon-btn" data-a="selshare" aria-label="مشاركة" ${selection.size ? "" : "disabled"}>↗️</button>
-        <button class="icon-btn" data-a="selsave" aria-label="حفظ إلى الذاكرة" ${selection.size ? "" : "disabled"}>💾</button>
+        <button class="icon-btn" data-a="selsend" aria-label="إرسال" title="إرسال" ${selection.size ? "" : "disabled"}>${SEND_ICON}</button>
         <button class="icon-btn" data-a="selmerge" aria-label="دمج" ${selection.size >= 2 ? "" : "disabled"}>🔗</button>
         <button class="icon-btn" data-a="selmove" aria-label="نقل إلى مجلد" ${selection.size ? "" : "disabled"}>📂</button>
         <button class="icon-btn" data-a="seltrash" aria-label="نقل إلى المهملات" ${selection.size ? "" : "disabled"}>🗑️</button>`;
@@ -90,12 +89,7 @@ export function openLibrary(folder = null) {
     menu([
       { icon: "📕", label: "معاينة PDF", action: () => previewPdf(d.id) },
       "-",
-      { icon: "↗️", label: "مشاركة", action: () => openExport([d.id], "share") },
-      { icon: "✉️", label: "إرسال بالبريد", action: () => emailDoc(d.id) },
-      { icon: "🖨️", label: "طباعة", action: () => printDoc(d.id) },
-      "-",
-      { icon: "🖼️", label: "حفظ إلى المعرض", action: () => saveToGallery(d.id) },
-      { icon: "💾", label: "حفظ إلى الذاكرة", action: () => openExport([d.id], "save") },
+      { icon: SEND_ICON, label: "إرسال (مشاركة، حفظ، طباعة)", action: () => openSend([d.id]) },
       "-",
       { icon: "✏️", label: "إعادة تسمية", action: async () => { if (await renameDocDlg(d.id)) load(); } },
       { icon: "📂", label: "نقل", action: async () => { if (await moveDlg([d.id], inFolder ? folder.id : null)) load(); } },
@@ -212,8 +206,7 @@ export function openLibrary(folder = null) {
       case "gallery": capture("gallery"); break;
       case "endsel": selection = null; load(); break;
       case "selall": selection = selection.size === docs.length ? new Set() : new Set(docs.map((x) => x.id)); renderBar(); renderList(); break;
-      case "selshare": selection = null; openExport(ids, "share"); break;
-      case "selsave": selection = null; openExport(ids, "save"); break;
+      case "selsend": selection = null; openSend(ids); break;
       case "selmerge": busy(true, "جارٍ الدمج…"); await mergeDocs(ids); busy(false); toast("تم دمج المستندات في مستند جديد"); selection = null; load(); break;
       case "selmove": if (await moveDlg(ids, inFolder ? folder.id : null)) { selection = null; load(); } break;
       case "seltrash": await trashDocsAction(ids); selection = null; load(); break;

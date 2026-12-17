@@ -6,8 +6,8 @@ import { OPTIONS, settings } from "../settings.js";
 import { startCapture, editSavedPage } from "./capture.js";
 import { openReorder } from "./reorder.js";
 import { openAnnotate } from "./annotate.js";
-import { openExport } from "./exportscreen.js";
-import { renameDocDlg, emailDoc, printDoc, saveToGallery } from "../actions.js";
+import { openSend, SEND_ICON } from "./exportscreen.js";
+import { renameDocDlg } from "../actions.js";
 import { recognize, ensureTranslator, translatePage, modelState } from "../ocr.js";
 import { Imaging } from "../imaging.js";
 import { zoomable } from "../zoom.js";
@@ -41,8 +41,7 @@ export async function openViewer(docId, startIndex = 0) {
       <button data-a="note"><span>📝</span>ملاحظة</button>
       <button data-a="ocr"><span>🔤</span>متحسس النص</button>
       <button data-a="translate"><span>🌐</span>ترجمة</button>
-      <button data-a="share"><span>↗️</span>مشاركة</button>
-      <button data-a="more"><span>⋯</span>المزيد</button>
+      <button data-a="send" class="send-btn"><span>${SEND_ICON}</span>إرسال</button>
     </footer>
   </section>`);
   const pager = $(".pager", el), track = $(".track", el);
@@ -354,14 +353,7 @@ export async function openViewer(docId, startIndex = 0) {
       case "note": note(); break;
       case "ocr": ocr(); break;
       case "translate": translate(); break;
-      case "share": pages.length && openExport([doc.id], "share"); break;
-      case "more": menu([
-        { icon: "✉️", label: "إرسال بالبريد", action: () => emailDoc(doc.id) },
-        { icon: "🖨️", label: "طباعة", action: () => printDoc(doc.id) },
-        "-",
-        { icon: "🖼️", label: "حفظ إلى المعرض", action: () => saveToGallery(doc.id) },
-        { icon: "💾", label: "حفظ إلى الذاكرة", action: () => openExport([doc.id], "save") },
-      ]); break;
+      case "send": pages.length && openSend([doc.id]); break;
     }
   });
 

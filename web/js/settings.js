@@ -10,7 +10,7 @@ export const OPTIONS = {
   pdfOrientation: { AUTO: "تلقائي", PORTRAIT: "عمودي", LANDSCAPE: "أفقي" },
   pdfContentMode: { FIT: "ملاءمة الصفحة", FILL: "ملء الصفحة", STRETCH: "تمديد" },
   ocrLanguage: { ARABIC_ENGLISH: ["العربية + English", "ara+eng"], ARABIC: ["العربية", "ara"], ENGLISH: ["English", "eng"] },
-  exportFileType: { PDF: ".pdf", JPG: ".jpg", TXT: ".txt", TEXT: "نص" },
+  exportFileType: { PDF: ".pdf", JPG: ".jpg" },
   exportFileSize: { LARGE: ["كبير", 1.0, 100], MEDIUM: ["متوسط", 0.8, 26], SMALL: ["صغير", 0.6, 20], SMALLEST: ["صغير جدا", 0.4, 15] },
   sortField: { MODIFIED: "تاريخ التعديل", CREATED: "تاريخ الإنشاء", NAME: "الاسم", SIZE: "الحجم" },
 };
@@ -41,6 +41,7 @@ const DEFAULTS = {
   sortField: "MODIFIED",
   sortAscending: false,
   exportFileType: "PDF",
+  exportLocation: "FOLDER",
   exportFileSize: "LARGE",
   overwriteExisting: true,
   lastMode: "DOCUMENT",
