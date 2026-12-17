@@ -42,6 +42,7 @@ const DEFAULTS = {
   sortAscending: false,
   exportFileType: "PDF",
   exportLocation: "FOLDER",
+  exportTargetKB: 3000,
   exportFileSize: "LARGE",
   overwriteExisting: true,
   lastMode: "DOCUMENT",

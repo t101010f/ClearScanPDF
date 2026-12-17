@@ -4,7 +4,7 @@ import { settings, OPTIONS } from "./settings.js";
 import { downloadBlob, safeName, toast } from "./ui.js";
 
 /* ---------- PDF ---------- */
-export async function buildPdf(pages, { quality = 0.92, password = "", pageSize, orientation, onProgress } = {}) {
+export async function buildPdf(pages, { quality = 0.92, scale = 1, password = "", pageSize, orientation, onProgress } = {}) {
   const { jsPDF } = window.jspdf;
   const s = settings();
   const sizeKey = pageSize || s.pdfPageSize;
@@ -25,7 +25,7 @@ export async function buildPdf(pages, { quality = 0.92, password = "", pageSize,
       if (wantLandscape) [pw, ph] = [ph, pw];
     }
     // الدقة: لا داعي لبكسلات أكثر من حجم الصفحة × dpi
-    const maxPx = Math.round(Math.max(pw, ph) / 72 * dpi);
+    const maxPx = Math.round(Math.max(pw, ph) / 72 * dpi * scale);
     c = Imaging.scaleToMax(c, maxPx);
     const bytes = new Uint8Array(await (await Imaging.toBlob(c, quality)).arrayBuffer());
     const orient = pw > ph ? "l" : "p";
@@ -53,10 +53,15 @@ export async function docPdf(doc, pages, extra = {}) {
 }
 
 /* ---------- JPG ---------- */
-export async function pageJpegs(doc, pages, quality = 0.92) {
+export async function pageJpegs(doc, pages, quality = 0.92, scale = 1) {
   const out = [];
   for (let i = 0; i < pages.length; i++) {
-    const blob = quality >= 0.92 ? pages[i].image : await Imaging.toBlob(await Imaging.blobToCanvas(pages[i].image), quality);
+    let blob = pages[i].image;
+    if (quality < 0.92 || scale < 1) {
+      let c = await Imaging.blobToCanvas(pages[i].image);
+      if (scale < 1) c = Imaging.scaleToMax(c, Math.max(64, Math.round(Math.max(c.width, c.height) * scale)));
+      blob = await Imaging.toBlob(c, quality);
+    }
     out.push(new File([blob], galleryName(doc, i, pages.length), { type: "image/jpeg" }));
   }
   return out;
@@ -191,3 +196,23 @@ export const Folder = (() => {
     },
   };
 })();
+
+/* ---------- الوصول إلى حجم مستهدف ---------- */
+/** مستوى الضغط t من 0 (أصغر) إلى 1 (أفضل جودة) */
+export const level = (t) => ({ quality: 0.15 + 0.77 * t, scale: 0.3 + 0.7 * t });
+
+/** يبحث عن أعلى جودة لا يتجاوز ناتجها targetBytes. make(t) تُعيد Blob أو مصفوفة ملفات */
+export async function fitSize(make, targetBytes, onStep) {
+  const size = (x) => (Array.isArray(x) ? x.reduce((a, f) => a + f.size, 0) : x.size);
+  let best = await make(1);
+  if (size(best) <= targetBytes) return best;
+  let lo = 0, hi = 1, smallest = null;
+  for (let i = 0; i < 6; i++) {
+    onStep?.(i + 1);
+    const mid = i === 0 ? 0 : (lo + hi) / 2;
+    const out = await make(mid);
+    if (i === 0) { smallest = out; if (size(out) > targetBytes) return out; best = out; lo = 0; continue; }
+    if (size(out) <= targetBytes) { best = out; lo = mid; } else hi = mid;
+  }
+  return best || smallest;
+}

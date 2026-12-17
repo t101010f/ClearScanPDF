@@ -2,7 +2,7 @@
 import { $, $$, h, esc, push, back, toast, busy, fmtSize, safeName, downloadBlob } from "../ui.js";
 import { settings, setSetting, OPTIONS } from "../settings.js";
 import { getDoc, getPages } from "../store.js";
-import { docPdf, pageJpegs, shareFiles, printPages, Folder } from "../export.js";
+import { docPdf, pageJpegs, shareFiles, printPages, Folder, fitSize, level } from "../export.js";
 
 export const SEND_ICON = `<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></svg>`;
 
@@ -21,7 +21,10 @@ export async function openSend(docIds) {
     <main class="form-page">
       <div class="form-row"><label>نوع الملف:</label><div class="seg" data-g="type"><button data-v="PDF">.pdf</button><button data-v="JPG">.jpg</button></div></div>
       <div class="form-row"><label>اسم الملف:</label><input class="field-input" data-f="name" value="${esc(single ? docs[0].title : "")}" ${single ? "" : `placeholder="اسم كل مستند" disabled`}></div>
-      <div class="form-row"><label>حجم الملف:</label><div class="radio-list" data-g="size"></div></div>
+      <div class="form-row"><label>حجم الملف:</label>
+        <div class="size-box"><div class="size-val"><b data-sv></b><small class="muted-s" data-sorig></small></div>
+          <input type="range" class="size-range" data-f="kb" min="0" max="3000" step="10">
+          <div class="size-scale"><span>0</span><span>1500</span><span>3000 KB</span></div></div></div>
       <div class="form-row pw-row"><label class="chk"><input type="checkbox" data-f="pwOn"> كلمة المرور:</label>
         <div class="pw-box" hidden><input class="field-input" type="password" data-f="pw" autocomplete="new-password"><label class="chk small"><input type="checkbox" data-f="pwShow"> عرض كلمة المرور</label></div></div>
       <div class="form-row"><label>مكان الحفظ:</label>
@@ -40,9 +43,14 @@ export async function openSend(docIds) {
     </footer>
   </section>`);
 
+  const KB_MAX = 3000;
+  const kbNow = () => +$('[data-f="kb"]', el).value;
   function renderSizes() {
-    $('[data-g="size"]', el).innerHTML = Object.entries(OPTIONS.exportFileSize).map(([k, [label, , pct]]) =>
-      `<button class="radio-row${settings().exportFileSize === k ? " on" : ""}" data-size="${k}"><span class="radio"></span><span>${label} (${k === "LARGE" ? "" : "~"}${fmtSize(rawBytes * pct / 100)})</span></button>`).join("");
+    const kb = kbNow();
+    $("[data-sv]", el).textContent = kb === 0 ? "أصغر حجم ممكن" : kb >= KB_MAX ? "بدون حد (الجودة الكاملة)" : `حتى ${kb} KB${single ? "" : " لكل ملف"}`;
+    $("[data-sorig]", el).textContent = `الحجم الأصلي ~${fmtSize(rawBytes)}`;
+    const pct = (kb / KB_MAX) * 100;
+    $('[data-f="kb"]', el).style.setProperty("--p", pct + "%");
   }
   function render() {
     $$('[data-g="type"] button', el).forEach((b) => b.classList.toggle("on", b.dataset.v === type));
@@ -60,7 +68,6 @@ export async function openSend(docIds) {
     if (t) { type = t.dataset.v; if (type === "PDF" && place === "GALLERY") place = "FOLDER"; setSetting("exportFileType", type); setSetting("exportLocation", place); render(); return; }
     const pl = e.target.closest("[data-place]");
     if (pl) { place = pl.dataset.place; if (place === "GALLERY") type = "JPG"; setSetting("exportLocation", place); setSetting("exportFileType", type); render(); return; }
-    const s = e.target.closest("[data-size]"); if (s) { setSetting("exportFileSize", s.dataset.size); renderSizes(); return; }
     const a = e.target.closest("[data-a]")?.dataset.a;
     if (a === "back") back();
     else if (a === "pick") { try { await Folder.pick(); render(); } catch (err) { if (err.name !== "AbortError") toast("لم يسمح المتصفح باختيار هذا المجلد"); } }
@@ -68,17 +75,20 @@ export async function openSend(docIds) {
     else if (a === "save") run("save");
     else if (a === "print") print();
   });
+  el.addEventListener("input", (e) => { if (e.target.dataset.f === "kb") renderSizes(); });
+  $('[data-f="kb"]', el).value = settings().exportTargetKB ?? KB_MAX;
   el.addEventListener("change", (e) => {
     const f = e.target.dataset.f;
     if (f === "pwOn") $(".pw-box", el).hidden = !e.target.checked;
     if (f === "pwShow") $('[data-f="pw"]', el).type = e.target.checked ? "text" : "password";
     if (f === "overwrite") setSetting("overwriteExisting", e.target.checked);
+    if (f === "kb") setSetting("exportTargetKB", kbNow());
   });
 
   const nameFor = (d) => safeName(single ? ($('[data-f="name"]', el).value.trim() || d.title) : d.title);
 
   async function buildFiles() {
-    const quality = OPTIONS.exportFileSize[settings().exportFileSize][1];
+    const kb = kbNow(), unlimited = kb >= KB_MAX, target = Math.max(1, kb) * 1024;
     const pwOn = type === "PDF" && $('[data-f="pwOn"]', el).checked, pw = $('[data-f="pw"]', el).value;
     if (pwOn && !pw) { toast("اكتب كلمة المرور"); return null; }
     const files = [];
@@ -86,11 +96,14 @@ export async function openSend(docIds) {
       if (!d.pages.length) continue;
       if (type === "PDF") {
         busy(true, "جارٍ إنشاء PDF…");
-        const blob = await docPdf(d, d.pages, { allowOriginal: settings().exportFileSize === "LARGE", quality: Math.min(quality * 0.95, (d.pdfQuality || 100) / 100 * 0.95), password: pwOn ? pw : "" });
+        const base = Math.min(0.95, (d.pdfQuality || 100) / 100 * 0.95);
+        const make = (t) => { const L = level(t); return docPdf(d, d.pages, { allowOriginal: t === 1 && !pwOn, quality: Math.min(base, L.quality), scale: L.scale, password: pwOn ? pw : "" }); };
+        const blob = unlimited ? await make(1) : await fitSize(make, target, (n) => busy(true, `جارٍ ضبط الحجم… (${n}/6)`));
         files.push(new File([blob], nameFor(d) + ".pdf", { type: "application/pdf" }));
       } else {
         busy(true, "جارٍ تجهيز الصور…");
-        files.push(...(await pageJpegs({ ...d, title: nameFor(d) }, d.pages, quality)));
+        const make = (t) => { const L = level(t); return pageJpegs({ ...d, title: nameFor(d) }, d.pages, t === 1 ? 0.92 : L.quality, t === 1 ? 1 : L.scale); };
+        files.push(...(unlimited ? await make(1) : await fitSize(make, target, (n) => busy(true, `جارٍ ضبط الحجم… (${n}/6)`))));
       }
     }
     busy(false);
