@@ -50,7 +50,7 @@ export function openLibrary(folder = null) {
       i.oninput = () => { query = i.value; load(); };
     } else {
       const title = inFolder ? folder.name : "مستنداتي";
-      bar.innerHTML = `${inFolder ? `<button class="icon-btn" data-a="back" aria-label="رجوع">→</button>` : `<button class="icon-btn" data-a="drawer" aria-label="القائمة">☰</button>`}
+      bar.innerHTML = `${inFolder ? `<button class="icon-btn" data-a="back" aria-label="رجوع">→</button>` : `<button class="icon-btn" data-a="drawer" aria-label="الإعدادات" title="الإعدادات"><svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg></button>`}
         <h1>${esc(title)} (${docs.length})</h1>
         <button class="icon-btn" data-a="search" aria-label="بحث">🔍</button>
         ${inFolder ? "" : `<button class="icon-btn" data-a="backup" aria-label="النسخ الاحتياطي">☁️</button>`}
