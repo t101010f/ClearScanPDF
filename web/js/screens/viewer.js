@@ -38,7 +38,7 @@ export async function openViewer(docId, startIndex = 0) {
     </div>
     <footer class="actionbar">
       <button data-a="edit" class="send-btn"><span><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M17 15h2V7c0-1.1-.9-2-2-2H9v2h8v8zM7 17V1H5v4H1v2h4v10c0 1.1.9 2 2 2h10v4h2v-4h4v-2H7z"/></svg></span>قص وتعديل</button>
-      <button data-a="sign"><span>✍️</span>تحرير</button>
+      <button data-a="sign"><span>✍️</span>إضافة</button>
       <button data-a="ocr"><span>🔤</span>متحسس النص</button>
       <button data-a="send" class="send-btn"><span>${SEND_ICON}</span>إرسال</button>
     </footer>
