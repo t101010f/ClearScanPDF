@@ -581,7 +581,7 @@ export async function openAnnotate(page, onSave) {
       onConfirm: async () => {
         back();
         busy(true);
-        const sig = Imaging.extractSignature(Imaging.scaleToMax(Imaging.warp(item.canvas, item.quad), 1400));
+        const sig = await Imaging.extractSignatureAsync(Imaging.scaleToMax(await Imaging.warpAsync(item.canvas, item.quad), 1400));
         const s = await saveSignature(sig); busy(false);
         await loadSigs(); place(s);
       },

@@ -65,8 +65,8 @@ function newItem(canvas) {
 }
 
 async function renderFinal(item, canvas) {
-  const warped = Imaging.warp(canvas, orderQuad(item.quad));
-  item.result = Imaging.rotate(Imaging.applyFilter(warped, item.mode, item.colored, item.brightness, item.contrast), item.rot);
+  const warped = await Imaging.warpAsync(canvas, orderQuad(item.quad));
+  item.result = Imaging.rotate(await Imaging.applyFilterAsync(warped, item.mode, item.colored, item.brightness, item.contrast), item.rot);
   if (item.thumbURL) URL.revokeObjectURL(item.thumbURL);
   item.thumbURL = URL.createObjectURL(await Imaging.toBlob(Imaging.thumbnail(item.result, 400), 0.8));
 }
@@ -371,7 +371,9 @@ function openFilter(item, opts) {
       </div>
     </div>
   </section>`);
-  let warped = Imaging.scaleToMax(Imaging.warp(item.canvas, item.quad), 2000);
+  // الصورة المقصوصة تُحسب في الخلفية مرة واحدة، ثم تُعاد الفلاتر عليها
+  let warpedP = null;
+  const getWarped = () => (warpedP ||= Imaging.warpAsync(item.canvas, item.quad).then((c) => Imaging.scaleToMax(c, 2000)));
   let url = null, seq = 0;
   const zoom = zoomable($(".stage", el), $(".preview", el), { host: $(".zhost", el) });
   // السطوع والتباين داخل اللوحة السفلية: الصورة تبقى ظاهرة وتتحدث مباشرة
@@ -389,7 +391,10 @@ function openFilter(item, opts) {
     $(".color-lb", el).textContent = item.colored ? "ملوّن" : "رمادي";
     await tick(20);
     if (my !== seq) return;
-    const out = Imaging.rotate(Imaging.applyFilter(warped, item.mode, item.colored, item.brightness, item.contrast), item.rot);
+    const warped = await getWarped();
+    if (my !== seq) return;
+    const out = Imaging.rotate(await Imaging.applyFilterAsync(warped, item.mode, item.colored, item.brightness, item.contrast), item.rot);
+    if (my !== seq) return;
     const blob = await Imaging.toBlob(out, 0.85);
     if (my !== seq) return;
     if (url) URL.revokeObjectURL(url);
@@ -410,7 +415,7 @@ function openFilter(item, opts) {
     else if (a === "adjdone") showAdjust(false);
     else if (a === "adjreset") { item.brightness = 0; item.contrast = 1; syncAdjust(); render(); }
     else if (a === "crop") {
-      openCrop(item, { onConfirm: () => { warped = Imaging.scaleToMax(Imaging.warp(item.canvas, item.quad), 2000); zoom.reset(); back(); } });
+      openCrop(item, { onConfirm: () => { warpedP = null; zoom.reset(); back(); } });
     }
     else if (a === "ok") opts.onConfirm();
   });
