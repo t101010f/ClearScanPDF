@@ -1,4 +1,5 @@
 // الإعدادات — نفس خيارات تطبيق الأندرويد
+import { isEn } from "./i18n.js";
 export const OPTIONS = {
   themeMode: { SYSTEM: "حسب النظام", DARK: "داكن", LIGHT: "فاتح" },
   cameraEngine: { CAMERA_APP: "كاميرا التطبيق (داخل الموقع)", SYSTEM_CAMERA: "تطبيق الكاميرا في الهاتف" },
@@ -85,7 +86,8 @@ export function nextDocumentName() {
   const n = settings().docCounter + 1;
   setSetting("docCounter", n);
   const d = new Date(), z = (v) => String(v).padStart(2, "0");
-  return (settings().documentNameTemplate || "مستند {n}")
+  const tpl = settings().documentNameTemplate || "مستند {n}";
+  return (tpl === "مستند {n}" && isEn() ? "Document {n}" : tpl)
     .replace(/\{n\}/g, n)
     .replace(/\{date\}/g, `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`)
     .replace(/\{time\}/g, `${z(d.getHours())}.${z(d.getMinutes())}`);

@@ -25,7 +25,7 @@ export function openTrash() {
       if (d.cover) { const u = URL.createObjectURL(d.cover.thumb); urls.push(u); thumb = `<img src="${u}" alt="">`; }
       const left = settings().trashAutoDelete ? ` · يُحذف بعد ${Math.max(0, 30 - Math.floor((Date.now() - d.deletedAt) / 86400000))} يوم` : "";
       list.appendChild(h(`<div class="doc-row"><div class="row-img">${thumb}</div>
-        <div class="meta"><div class="t">${esc(d.title)}</div><div class="s">${plural(d.pageCount)} · ${fmtSize(d.size)}</div><div class="s">${fmtDate(d.deletedAt)}${left}</div></div>
+        <div class="meta"><div class="t" data-notr>${esc(d.title)}</div><div class="s">${plural(d.pageCount)} · ${fmtSize(d.size)}</div><div class="s">${fmtDate(d.deletedAt)}${left}</div></div>
         <div class="row-actions"><button class="btn ghost small" data-restore="${d.id}">استعادة</button><button class="btn ghost small danger-text" data-purge="${d.id}">حذف نهائي</button></div></div>`));
     }
     $(".empty-note", el).hidden = docs.length > 0;

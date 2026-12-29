@@ -21,7 +21,7 @@ export async function openViewer(docId, startIndex = 0) {
   const el = h(`<section class="viewer">
     <header class="topbar">
       <button class="icon-btn" data-a="back" aria-label="رجوع">→</button>
-      <h1 class="v-title"></h1>
+      <h1 class="v-title" data-notr></h1>
       <span class="spacer"></span>
       <button class="icon-btn" data-a="opts" aria-label="خيارات" title="خيارات"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4V2.5h10.5v13"/><path d="M14.5 20.5H5.5V4h11v10"/><path d="M10 7.5h4.5M8 10h6.5M8 12.5h6.5M8 15h4"/><circle cx="17.5" cy="18" r="3.8"/><path d="M17.5 16.2v3.6M15.7 18h3.6"/></svg></button>
     </header>
@@ -66,13 +66,14 @@ export async function openViewer(docId, startIndex = 0) {
   }
   function zoomLabel(z) { $(".v-zoom", el).textContent = Math.round(z * 100) + "%"; }
   /** الانتقال لصفحة (الصفحة التالية على اليسار كما في الكتب العربية) */
+  const DIR = document.documentElement.dir === "ltr" ? -1 : 1; // اتجاه تقليب الصفحات حسب لغة الواجهة
   function go(i, animate = true) {
     if (!pages.length) { indicator(); return; }
     i = Math.max(0, Math.min(pages.length - 1, i));
     if (i !== idx && zooms[idx]) zooms[idx].reset();
     idx = i;
     track.style.transition = animate ? "transform .25s ease-out" : "none";
-    track.style.transform = `translateX(${idx * 100}%)`;
+    track.style.transform = `translateX(${idx * 100 * DIR}%)`;
     indicator(); zoomLabel(zooms[idx] ? zooms[idx].scale : 1);
   }
   function indicator() {
@@ -85,7 +86,7 @@ export async function openViewer(docId, startIndex = 0) {
   const fingers = new Set();
   pager.addEventListener("pointerdown", (e) => {
     fingers.add(e.pointerId);
-    if (fingers.size > 1 || (zooms[idx] && zooms[idx].scale > 1)) { sw = null; track.style.transform = `translateX(${idx * 100}%)`; return; }
+    if (fingers.size > 1 || (zooms[idx] && zooms[idx].scale > 1)) { sw = null; track.style.transform = `translateX(${idx * 100 * DIR}%)`; return; }
     sw = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, active: false };
   }, true);
   pager.addEventListener("pointermove", (e) => {
@@ -94,16 +95,16 @@ export async function openViewer(docId, startIndex = 0) {
     if (!sw.active && Math.abs(sw.dx) > 8 && Math.abs(sw.dx) > Math.abs(e.clientY - sw.y0)) sw.active = true;
     if (sw.active) {
       let dx = sw.dx;
-      if ((idx === 0 && dx < 0) || (idx === pages.length - 1 && dx > 0)) dx /= 3; // مقاومة عند الأطراف
+      if ((idx === 0 && dx * DIR < 0) || (idx === pages.length - 1 && dx * DIR > 0)) dx /= 3; // مقاومة عند الأطراف
       track.style.transition = "none";
-      track.style.transform = `translateX(calc(${idx * 100}% + ${dx}px))`;
+      track.style.transform = `translateX(calc(${idx * 100 * DIR}% + ${dx}px))`;
     }
   });
   const endSwipe = (e) => {
     fingers.delete(e.pointerId);
     if (!sw || e.pointerId !== sw.id) return;
     const w = pager.clientWidth;
-    if (sw.active && Math.abs(sw.dx) > Math.min(80, w * 0.18)) go(idx + (sw.dx > 0 ? 1 : -1));
+    if (sw.active && Math.abs(sw.dx) > Math.min(80, w * 0.18)) go(idx + (sw.dx * DIR > 0 ? 1 : -1));
     else go(idx);
     sw = null;
   };
@@ -112,7 +113,7 @@ export async function openViewer(docId, startIndex = 0) {
   // أسهم لوحة المفاتيح على الكمبيوتر
   const onKey = (e) => {
     if (!el.classList.contains("active") || /INPUT|TEXTAREA/.test(document.activeElement?.tagName) || document.querySelector(".dlg-wrap, .sheet")) return;
-    if (e.key === "ArrowLeft") go(idx + 1); else if (e.key === "ArrowRight") go(idx - 1);
+    if (e.key === "ArrowLeft") go(idx + DIR); else if (e.key === "ArrowRight") go(idx - DIR);
   };
   addEventListener("keydown", onKey);
   /** مقاس الورقة لكل صفحة حسب إعداد صفحة PDF للمستند (أو الإعداد العام) */
@@ -150,7 +151,7 @@ export async function openViewer(docId, startIndex = 0) {
   function savedMsg(t, msg) {
     if (t && t.forked) setTimeout(() => dialog({
       title: "تم الحفظ في ملف جديد",
-      body: `<p>حُفظ التعديل في ملف جديد باسم:<br><b>${esc(t.doc.title)}</b></p><p class="hint-text">الملف الأصلي بقي كما هو دون أي تغيير. التعديلات التالية في هذه الشاشة تُضاف إلى الملف الجديد نفسه.</p>`,
+      body: `<p>حُفظ التعديل في ملف جديد باسم:<br><b data-notr>${esc(t.doc.title)}</b></p><p class="hint-text">الملف الأصلي بقي كما هو دون أي تغيير. التعديلات التالية في هذه الشاشة تُضاف إلى الملف الجديد نفسه.</p>`,
       buttons: [{ label: "حسناً", value: true, primary: true }],
     }), 400);
     else toast(msg);

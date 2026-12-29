@@ -1,4 +1,5 @@
 // مستنداتي: القائمة الجانبية، البحث، التحديد، المجلدات، الترتيب، الاستيراد
+import { isEn, setLang } from "../i18n.js";
 import { $, $$, h, esc, push, back, toast, busy, menu, dialog, drawer, promptDlg, confirmDlg, fmtDate, fmtSize, pickFiles } from "../ui.js";
 import { settings, setSetting, OPTIONS, longEdge } from "../settings.js";
 import { listDocs, sortDocs, listFolders, matches, createFolder, renameFolder, deleteFolder, mergeDocs, blankPageDoc, trashCount, createDoc, addPages, touch } from "../store.js";
@@ -51,7 +52,8 @@ export function openLibrary(folder = null) {
     } else {
       const title = inFolder ? folder.name : "مستنداتي";
       bar.innerHTML = `${inFolder ? `<button class="icon-btn" data-a="back" aria-label="رجوع">→</button>` : `<button class="icon-btn" data-a="drawer" aria-label="الإعدادات" title="الإعدادات"><svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg></button>`}
-        <h1>${esc(title)} (${docs.length})</h1>
+        <h1><span${inFolder ? " data-notr" : ""}>${esc(title)}</span> (${docs.length})</h1>
+        ${inFolder ? "" : `<button class="icon-btn lang-btn" data-a="lang" aria-label="${isEn() ? "العربية" : "English"}" title="${isEn() ? "العربية" : "English"}"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><path d="M2.8 12h18.4M12 2.8c2.6 2.5 3.9 5.6 3.9 9.2s-1.3 6.7-3.9 9.2c-2.6-2.5-3.9-5.6-3.9-9.2s1.3-6.7 3.9-9.2z"/></svg><span class="lang-tag" data-notr>${isEn() ? "ع" : "EN"}</span></button>`}
         <button class="icon-btn" data-a="search" aria-label="بحث" title="بحث"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></button>
         <button class="icon-btn" data-a="overflow" aria-label="خيارات" title="خيارات"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4V2.5h10.5v13"/><path d="M14.5 20.5H5.5V4h11v10"/><path d="M10 7.5h4.5M8 10h6.5M8 12.5h6.5M8 15h4"/><circle cx="17.5" cy="18" r="3.8"/><path d="M17.5 16.2v3.6M15.7 18h3.6"/></svg></button>`;
     }
@@ -65,7 +67,7 @@ export function openLibrary(folder = null) {
     list.innerHTML = "";
     for (const f of folders) {
       list.appendChild(h(`<div class="folder-row" data-folder="${f.id}">
-        <div class="folder-ic">📁</div><div class="meta"><div class="t">${esc(f.name)}</div><div class="s">${f.docCount} مستند</div></div>
+        <div class="folder-ic">📁</div><div class="meta"><div class="t" data-notr>${esc(f.name)}</div><div class="s">${f.docCount} مستند</div></div>
         <button class="more" data-fmenu="${f.id}" aria-label="خيارات">⋮</button></div>`));
     }
     for (const d of docs) {
@@ -74,9 +76,9 @@ export function openLibrary(folder = null) {
       const sel = selection ? `<span class="check${selection.has(d.id) ? " on" : ""}">${selection.has(d.id) ? "✓" : ""}</span>` : `<button class="more" data-dmenu="${d.id}" aria-label="خيارات">⋮</button>`;
       list.appendChild(h(grid
         ? `<div class="doc-tile${selection?.has(d.id) ? " selected" : ""}" data-doc="${d.id}"><div class="tile-img">${thumb}${selection ? sel : ""}</div>
-            <div class="t">${esc(d.title)}</div><div class="s">${d.pageCount} · ${fmtSize(d.size)}</div>${selection ? "" : sel}</div>`
+            <div class="t" data-notr>${esc(d.title)}</div><div class="s">${d.pageCount} · ${fmtSize(d.size)}</div>${selection ? "" : sel}</div>`
         : `<div class="doc-row${selection?.has(d.id) ? " selected" : ""}" data-doc="${d.id}"><div class="row-img">${thumb}</div>
-            <div class="meta"><div class="t">${esc(d.title)}</div><div class="s">${fmtSize(d.size)} <span class="pc">${d.pageCount}</span></div><div class="s">${fmtDate(d.updated)}</div></div>${sel}</div>`));
+            <div class="meta"><div class="t" data-notr>${esc(d.title)}</div><div class="s">${fmtSize(d.size)} <span class="pc">${d.pageCount}</span></div><div class="s">${fmtDate(d.updated)}</div></div>${sel}</div>`));
     }
     const empty = $(".empty-note", el);
     empty.hidden = docs.length + folders.length > 0;
@@ -197,6 +199,7 @@ export function openLibrary(folder = null) {
     switch (a) {
       case "back": back(); break;
       case "drawer": openDrawer(); break;
+      case "lang": setLang(isEn() ? "ar" : "en"); break;
       case "search": query = ""; renderBar(); break;
       case "closesearch": query = null; load(); break;
       case "backup": openBackup(); break;

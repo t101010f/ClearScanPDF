@@ -1,4 +1,5 @@
 // شاشة التوقيع والقلم: رسم، ممحاة، ألوان، شفافية، تواقيع محفوظة، تراجع وإعادة
+import { isEn } from "../i18n.js";
 import { $, $$, h, esc, push, back, toast, busy, menu, dialog, confirmDlg, pickFiles } from "../ui.js";
 import { Imaging } from "../imaging.js";
 import { listSignatures, saveSignature, deleteSignature } from "../store.js";
@@ -530,7 +531,7 @@ export async function openAnnotate(page, onSave) {
         <p class="hint-text">رموز ملوّنة</p>
         <div class="icon-grid">${EMOJIS.map((g) => `<button data-emo="${g}">${g}</button>`).join("")}</div>
         <p class="hint-text">أختام</p>
-        <div class="stamp-grid">${STAMPS.map((t) => `<button data-stamp="${esc(t)}">${esc(t)}</button>`).join("")}</div>`,
+        <div class="stamp-grid">${(isEn() ? STAMPS_EN : STAMPS).map((t) => `<button data-stamp="${esc(t)}">${esc(t)}</button>`).join("")}</div>`,
       buttons: [{ label: "إلغاء", value: null }],
       onMount: (b, done) => {
         const paint = () => $$("[data-sym], .stamp-grid button", b).forEach((x) => { x.style.color = color; x.style.borderColor = x.dataset.stamp ? color : ""; });
@@ -716,6 +717,7 @@ function drawSignature(onDone) {
 const TEXT_PX = 96;
 const SYMBOLS = ["✓", "✔", "✗", "✘", "★", "☆", "●", "○", "■", "□", "☑", "☒", "➜", "←", "↑", "↓", "↔", "⚠", "♥", "✚", "✱", "①", "②", "③"];
 const EMOJIS = ["✅", "❌", "⭐", "📌", "❗", "❓", "👍", "👎", "✋", "🔴", "🟢", "🔵", "📎", "📅", "☎️", "✉️"];
+const STAMPS_EN = ["APPROVED", "REJECTED", "URGENT", "CONFIDENTIAL", "RECEIVED", "PAID", "CERTIFIED COPY", "FOR REVIEW", "REVIEWED", "COPY", "DRAFT", "VOID"];
 const STAMPS = ["تمت الموافقة", "مرفوض", "عاجل", "سري", "تم الاستلام", "مدفوع", "نسخة طبق الأصل", "للاطلاع", "مراجعة", "APPROVED", "PAID", "COPY"];
 const hasArabic = (t) => /[\u0600-\u06FF]/.test(t);
 

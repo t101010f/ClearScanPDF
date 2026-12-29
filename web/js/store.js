@@ -1,4 +1,5 @@
 // عمليات البيانات: المستندات والمجلدات والصفحات والمهملات والتواقيع والنسخ الاحتياطي
+import { isEn } from "./i18n.js";
 import { DB, uid } from "./db.js";
 import { Imaging } from "./imaging.js";
 import { settings, nextDocumentName, replaceSettings } from "./settings.js";
@@ -97,9 +98,10 @@ export async function contentChanged(doc) { doc.sourcePdf = null; await touch(do
 /** ينشئ نسخة جديدة كاملة من المستند (للتعديل عليها مع بقاء الأصل كما هو). يعيد {doc, map: معرف الصفحة القديم ← الصفحة الجديدة} */
 export async function forkDoc(doc) {
   const all = await DB.all("docs");
-  const base = doc.title.replace(/ \(معدّل(?: \d+)?\)$/, "");
-  let title = base + " (معدّل)", n = 2;
-  while (all.some((d) => d.title === title && !d.deleted)) title = `${base} (معدّل ${n++})`;
+  const base = doc.title.replace(/ \((?:معدّل|edited)(?: \d+)?\)$/, "");
+  const word = isEn() ? "edited" : "معدّل";
+  let title = `${base} (${word})`, n = 2;
+  while (all.some((d) => d.title === title && !d.deleted)) title = `${base} (${word} ${n++})`;
   const now = Date.now();
   const nd = { ...doc, id: uid(), title, created: now, updated: now, sourcePdf: null, renderPdf: false, originId: doc.id, deleted: false, deletedAt: null };
   await DB.put("docs", nd);
@@ -146,7 +148,7 @@ export async function deleteFolder(id) {
 /* ---------- دمج ونسخ ---------- */
 export async function mergeDocs(ids) {
   const first = await getDoc(ids[0]);
-  const doc = await createDoc({ title: first.title + " (مدمج)", folderId: first.folderId });
+  const doc = await createDoc({ title: first.title + (isEn() ? " (merged)" : " (مدمج)"), folderId: first.folderId });
   let order = 0; const recs = [];
   for (const id of ids) for (const p of await DB.pagesOf(id)) recs.push({ ...p, id: uid(), docId: doc.id, order: order++ });
   await DB.putMany("pages", recs);

@@ -1,10 +1,12 @@
 // T Scanner — نسخة الويب: نقطة البداية
+import { initI18n } from "./i18n.js";
 import { applyTheme } from "./theme.js";
 import { purgeOldTrash } from "./store.js";
 import { Folder } from "./export.js";
 import { openLibrary } from "./screens/library.js";
 import { toast } from "./ui.js";
 
+initI18n();
 applyTheme();
 Folder.load().catch(() => {});
 purgeOldTrash().catch(() => {});

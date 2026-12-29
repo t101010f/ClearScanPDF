@@ -52,7 +52,7 @@ export async function moveDlg(ids, currentFolderId = null) {
     title: "نقل إلى مجلد",
     body: `<div class="radio-list">
       ${currentFolderId ? `<button class="radio-row" data-f="">🏠 <span>مستنداتي (خارج المجلدات)</span></button>` : ""}
-      ${folders.filter((f) => f.id !== currentFolderId).map((f) => `<button class="radio-row" data-f="${f.id}">📁 <span>${esc(f.name)}</span></button>`).join("")}
+      ${folders.filter((f) => f.id !== currentFolderId).map((f) => `<button class="radio-row" data-f="${f.id}">📁 <span data-notr>${esc(f.name)}</span></button>`).join("")}
       ${folders.length ? "" : `<p class="hint-text">لا توجد مجلدات بعد</p>`}
     </div>`,
     buttons: [{ label: "إلغاء", value: undefined }, { label: "مجلد جديد", value: "__new" }],

@@ -451,3 +451,16 @@ input, textarea { font: inherit; }
 .size-range::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); margin-top: -10px; border: 3px solid var(--bg); box-shadow: 0 1px 4px #0006; }
 .size-range::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); border: 3px solid var(--bg); }
 .size-scale { display: flex; justify-content: space-between; direction: ltr; font-size: 11px; color: var(--muted); }
+
+/* زر تبديل اللغة */
+.lang-btn { position: relative; }
+.lang-btn .lang-tag { position: absolute; bottom: 1px; inset-inline-end: -1px; font-size: 10px; font-weight: 800; line-height: 1; background: var(--accent); color: #fff; border-radius: 6px; padding: 2px 3px; font-family: system-ui, sans-serif; }
+/* الواجهة الإنجليزية (من اليسار لليمين) */
+html[dir="ltr"] .drawer { right: auto; left: 0; animation-name: slide-l; }
+@keyframes slide-l { from { transform: translateX(-100%); } to { transform: none; } }
+html[dir="ltr"] .switch::after { right: auto; left: 3px; transition: left .15s; }
+html[dir="ltr"] .switch:checked::after { right: auto; left: 23px; }
+html[dir="ltr"] .wordmark { text-align: left; }
+html[dir="ltr"] .tile-img .check, html[dir="ltr"] .tick { left: auto; right: 6px; }
+html[dir="ltr"] .num { right: auto; left: 6px; }
+html[dir="ltr"] .doc-tile .more { left: auto; right: 2px; }
